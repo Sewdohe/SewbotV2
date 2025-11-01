@@ -1,0 +1,88 @@
+// This is your Prisma schema file
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User who can log in to the web panel
+model User {
+  id            String    @id // Discord user ID
+  username      String
+  discriminator String
+  avatar        String?
+  accessToken   String
+  refreshToken  String
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+}
+
+// Session for web panel authentication
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// Discord guild (server)
+model Guild {
+  id        String               @id // Discord guild ID
+  name      String
+  icon      String?
+  ownerId   String
+  botJoinedAt DateTime           @default(now())
+  plugins   GuildPluginConfig[]
+}
+
+// Plugin definition (metadata about a plugin)
+model Plugin {
+  id           String              @id // Plugin ID (e.g., "welcome-message")
+  name         String
+  description  String
+  version      String
+  author       String
+  configSchema String              @default("{}") // JSON serialized Zod schema
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  guilds       GuildPluginConfig[]
+}
+
+// Plugin configuration for a specific guild
+model GuildPluginConfig {
+  id        Int      @id @default(autoincrement())
+  guildId   String
+  pluginId  String
+  enabled   Boolean  @default(false)
+  config    String   @default("{}") // JSON config data
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  guild  Guild  @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  plugin Plugin @relation(fields: [pluginId], references: [id], onDelete: Cascade)
+
+  @@unique([guildId, pluginId])
+  @@index([guildId])
+  @@index([pluginId])
+}
+
+// Bot events for polling transport
+model BotEvent {
+  id        Int      @id @default(autoincrement())
+  type      String
+  guildId   String?
+  data      String   @default("{}") // JSON event data
+  processed Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([processed, createdAt])
+  @@index([guildId])
+}

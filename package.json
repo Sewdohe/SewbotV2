@@ -1,0 +1,39 @@
+{
+  "name": "discord-bot-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A modular Discord bot with web panel configuration",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:bot": "cd packages/bot && bun run dev",
+    "dev:api": "cd packages/api && bun run dev",
+    "dev:web": "cd packages/web && bun run dev",
+    "dev": "concurrently \"bun:dev:*\"",
+    "build": "cd packages/shared && bun run build && cd ../.. && cd packages/bot && bun run build && cd ../.. && cd packages/api && bun run build && cd ../.. && cd packages/web && bun run build",
+    "build:shared": "cd packages/shared && bun run build",
+    "build:bot": "cd packages/bot && bun run build",
+    "build:api": "cd packages/api && bun run build",
+    "build:web": "cd packages/web && bun run build",
+    "start:bot": "cd packages/bot && bun run start",
+    "start:api": "cd packages/api && bun run start",
+    "start:web": "cd packages/web && bun run start",
+    "prisma:generate": "cd packages/api && bun run prisma:generate",
+    "prisma:migrate": "cd packages/api && bun run prisma:migrate",
+    "prisma:studio": "cd packages/api && bun run prisma:studio",
+    "prisma:push": "cd packages/api && bun run prisma:push",
+    "prisma:seed": "cd packages/api && bun run prisma:seed",
+    "lint": "eslint . --ext .ts,.tsx",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md}\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.6",
+    "@typescript-eslint/eslint-plugin": "^6.17.0",
+    "@typescript-eslint/parser": "^6.17.0",
+    "concurrently": "^8.2.2",
+    "eslint": "^8.56.0",
+    "prettier": "^3.1.1",
+    "typescript": "^5.3.3"
+  }
+}

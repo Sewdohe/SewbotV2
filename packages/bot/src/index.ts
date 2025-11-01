@@ -1,0 +1,108 @@
+import { Client, GatewayIntentBits, Events } from 'discord.js';
+import dotenv from 'dotenv';
+import { ApiClient } from './api/ApiClient';
+import { PluginManager } from './core/PluginManager';
+
+// Load environment variables
+dotenv.config();
+
+// Validate environment variables
+if (!process.env.DISCORD_TOKEN) {
+  console.error('❌ DISCORD_TOKEN is required');
+  process.exit(1);
+}
+
+if (!process.env.API_URL || !process.env.API_KEY) {
+  console.error('❌ API_URL and API_KEY are required');
+  process.exit(1);
+}
+
+// Create Discord client
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+  ],
+});
+
+// Create API client
+const apiClient = new ApiClient({
+  type: (process.env.TRANSPORT as 'polling' | 'websocket') || 'polling',
+  apiUrl: process.env.API_URL,
+  apiKey: process.env.API_KEY,
+  pollingInterval: parseInt(process.env.POLLING_INTERVAL || '30000'),
+});
+
+// Create plugin manager
+const pluginManager = new PluginManager(client, apiClient);
+
+// Discord event handlers
+client.once(Events.ClientReady, async () => {
+  console.log(`🤖 Bot logged in as ${client.user?.tag}`);
+  console.log(`📊 Serving ${client.guilds.cache.size} guilds`);
+
+  // Load all plugins
+  await pluginManager.loadAllPlugins();
+
+  // Connect to API
+  await apiClient.connect();
+
+  // Notify API of all guilds we're in
+  for (const [guildId, guild] of client.guilds.cache) {
+    await apiClient.notifyGuildJoin(guildId, guild.name, guild.icon, guild.ownerId);
+  }
+
+  console.log('✅ Bot is ready!');
+});
+
+// Guild join event
+client.on(Events.GuildCreate, async (guild) => {
+  console.log(`➕ Joined guild: ${guild.name} (${guild.id})`);
+  await apiClient.notifyGuildJoin(guild.id, guild.name, guild.icon, guild.ownerId);
+});
+
+// Guild leave event
+client.on(Events.GuildDelete, async (guild) => {
+  console.log(`➖ Left guild: ${guild.name} (${guild.id})`);
+  await apiClient.notifyGuildLeave(guild.id);
+});
+
+// Member join event (for plugins)
+client.on(Events.GuildMemberAdd, async (member) => {
+  await pluginManager.executePluginEvents(member.guild.id, 'guildMemberAdd', member);
+});
+
+// Message create event (for plugins)
+client.on(Events.MessageCreate, async (message) => {
+  if (!message.guild) return;
+  await pluginManager.executePluginEvents(message.guild.id, 'messageCreate', message);
+});
+
+// Error handling
+client.on(Events.Error, (error) => {
+  console.error('Discord client error:', error);
+});
+
+process.on('unhandledRejection', (error) => {
+  console.error('Unhandled promise rejection:', error);
+});
+
+// Graceful shutdown
+process.on('SIGINT', async () => {
+  console.log('\n🛑 Shutting down...');
+  await apiClient.disconnect();
+  await client.destroy();
+  process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+  console.log('\n🛑 Shutting down...');
+  await apiClient.disconnect();
+  await client.destroy();
+  process.exit(0);
+});
+
+// Start the bot
+client.login(process.env.DISCORD_TOKEN);

@@ -1,0 +1,22 @@
+{
+  "name": "@discord-bot-manager/bot",
+  "version": "1.0.0",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "bun build src/index.ts --target=node --outdir=dist",
+    "dev": "bun --watch src/index.ts",
+    "start": "bun run dist/index.js",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@discord-bot-manager/shared": "workspace:*",
+    "discord.js": "^14.14.1",
+    "axios": "^1.6.5",
+    "dotenv": "^16.3.1",
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.10",
+    "typescript": "^5.3.3"
+  }
+}
