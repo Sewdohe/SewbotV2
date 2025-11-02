@@ -86,3 +86,17 @@ model BotEvent {
   @@index([processed, createdAt])
   @@index([guildId])
 }
+
+// Generic plugin data storage
+model PluginData {
+  id         Int      @id @default(autoincrement())
+  pluginId   String   // Plugin that owns this data
+  collection String   // Collection/table name defined by plugin
+  key        String   // JSON stringified composite key
+  data       String   // JSON stringified data fields
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([pluginId, collection, key])
+  @@index([pluginId, collection])
+}

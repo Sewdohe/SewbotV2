@@ -103,7 +103,7 @@ const welcomePlugin: Plugin = {
   events: [
     {
       event: 'guildMemberAdd',
-      execute: async (config: WelcomeConfig, member: GuildMember) => {
+      execute: async (config: WelcomeConfig, storage, member: GuildMember) => {
         // Check if plugin is enabled
         if (!config.enabled) return;
 
@@ -156,18 +156,18 @@ const welcomePlugin: Plugin = {
     },
   ],
 
-  onLoad: async (config: WelcomeConfig) => {
+  onLoad: async (config: WelcomeConfig, storage) => {
     console.log('✅ Welcome Message plugin loaded');
     if (!config.enabled) {
       console.log('  ℹ️  Plugin is disabled');
     }
   },
 
-  onUnload: async () => {
+  onUnload: async (storage) => {
     console.log('❌ Welcome Message plugin unloaded');
   },
 
-  onConfigUpdate: async (_newConfig: WelcomeConfig) => {
+  onConfigUpdate: async (_newConfig: WelcomeConfig, storage) => {
     console.log('🔄 Welcome Message plugin config updated');
   },
 };

@@ -1,9 +1,8 @@
-import { Plugin, z } from '@discord-bot-manager/shared';
-import { Message } from 'discord.js';
+import { Plugin, z, PluginStorageSchema, PluginStorage } from '@discord-bot-manager/shared';
+import { Message, EmbedBuilder } from 'discord.js';
 
 /**
  * Configuration schema for the economy plugin
- * Uses Zod with .meta() extension for UI metadata
  */
 const economyConfigSchema = z.object({
   enabled: z
@@ -41,49 +40,599 @@ const economyConfigSchema = z.object({
       max: 100,
       step: 1,
     }),
+
+  dailyReward: z
+    .number()
+    .min(1)
+    .max(10000)
+    .default(100)
+    .describe('Daily reward amount')
+    .meta({
+      uiType: 'number',
+      label: 'Daily Reward',
+      helpText: 'Amount of currency members earn from the daily command',
+      min: 1,
+      max: 10000,
+    }),
+
+  workReward: z
+    .tuple([z.number(), z.number()])
+    .default([50, 150])
+    .describe('Work reward range [min, max]')
+    .meta({
+      uiType: 'number-range',
+      label: 'Work Reward Range',
+      helpText: 'Random currency reward range for the work command',
+    }),
+
+  messageCooldown: z
+    .number()
+    .min(0)
+    .max(300)
+    .default(60)
+    .describe('Cooldown in seconds before earning currency from messages again')
+    .meta({
+      uiType: 'number',
+      label: 'Message Cooldown (seconds)',
+      helpText: 'Prevents spam - users must wait this long between earning currency from messages',
+      min: 0,
+      max: 300,
+    }),
 });
 
 type EconomyConfig = z.infer<typeof economyConfigSchema>;
 
+/**
+ * Storage schema for economy plugin
+ */
+const economyStorageSchema: PluginStorageSchema = {
+  balances: {
+    key: ['guildId', 'userId'],
+    fields: {
+      wallet: 'number',
+      bank: 'number',
+      lastDaily: 'number', // timestamp
+      lastWork: 'number', // timestamp
+      lastMessage: 'number', // timestamp for message cooldown
+    },
+  },
+  inventory: {
+    key: ['guildId', 'userId', 'itemId'],
+    fields: {
+      quantity: 'number',
+    },
+  },
+  transactions: {
+    key: ['guildId', 'transactionId'],
+    fields: {
+      userId: 'string',
+      type: 'string', // 'daily', 'work', 'pay', 'buy', 'message'
+      amount: 'number',
+      timestamp: 'number',
+      metadata: 'json', // extra data like item bought, recipient, etc.
+    },
+  },
+};
+
+/**
+ * Shop items
+ */
+interface ShopItem {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  emoji: string;
+}
+
+const SHOP_ITEMS: ShopItem[] = [
+  { id: 'coffee', name: 'Coffee', description: 'A hot cup of coffee', price: 50, emoji: '☕' },
+  { id: 'pizza', name: 'Pizza', description: 'A delicious pizza slice', price: 100, emoji: '🍕' },
+  { id: 'gem', name: 'Gem', description: 'A rare and valuable gem', price: 500, emoji: '💎' },
+  { id: 'trophy', name: 'Trophy', description: 'A shiny golden trophy', price: 1000, emoji: '🏆' },
+  { id: 'crown', name: 'Crown', description: 'A majestic crown for royalty', price: 5000, emoji: '👑' },
+];
+
+/**
+ * Get or create user balance
+ */
+async function getBalance(
+  storage: PluginStorage<typeof economyStorageSchema>,
+  guildId: string,
+  userId: string
+): Promise<{ wallet: number; bank: number; lastDaily: number; lastWork: number; lastMessage: number }> {
+  const existing = await storage.balances.get({ guildId, userId });
+  if (existing) {
+    return existing as any;
+  }
+
+  // Create new balance
+  const newBalance = { wallet: 0, bank: 0, lastDaily: 0, lastWork: 0, lastMessage: 0 };
+  await storage.balances.set({ guildId, userId }, newBalance);
+  return newBalance;
+}
+
+/**
+ * Update user balance
+ */
+async function updateBalance(
+  storage: PluginStorage<typeof economyStorageSchema>,
+  guildId: string,
+  userId: string,
+  updates: Partial<{ wallet: number; bank: number; lastDaily: number; lastWork: number; lastMessage: number }>
+): Promise<void> {
+  const current = await getBalance(storage, guildId, userId);
+  await storage.balances.set({ guildId, userId }, { ...current, ...updates });
+}
+
+/**
+ * Format currency with proper pluralization
+ */
+function formatCurrency(amount: number, currencyName: string): string {
+  if (amount === 1) {
+    return `${amount} ${currencyName}`;
+  }
+  return `${amount} ${currencyName}s`;
+}
+
+/**
+ * Get random number between min and max (inclusive)
+ */
+function random(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+/**
+ * Log a transaction
+ */
+async function logTransaction(
+  storage: PluginStorage<typeof economyStorageSchema>,
+  guildId: string,
+  userId: string,
+  type: string,
+  amount: number,
+  metadata: any = {}
+): Promise<void> {
+  const transactionId = `${Date.now()}-${userId}-${Math.random().toString(36).substring(7)}`;
+  await storage.transactions.set(
+    { guildId, transactionId },
+    {
+      userId,
+      type,
+      amount,
+      timestamp: Date.now(),
+      metadata: JSON.stringify(metadata),
+    }
+  );
+}
+
+/**
+ * Economy Plugin
+ */
 const economyPlugin: Plugin = {
   metadata: {
     id: 'economy-plugin',
     name: 'Economy',
-    version: '1.0.0',
+    version: '2.0.0',
     author: 'Sewdohe',
-    description: 'Awards players virtual currency for performing certain actions on the server.',
+    description: 'Complete economy system with currency, shop, inventory, and leaderboard.',
     configSchema: economyConfigSchema,
   },
+
+  storage: economyStorageSchema,
 
   events: [
     {
       event: 'messageCreate',
-      execute: async (config: EconomyConfig, message: Message) => {
+      execute: async (config: EconomyConfig, storage, message: Message) => {
         if (!config.enabled) return;
-        if (message.content === '!hello') {
-          await message.reply(
-            `You earned ${config.currencyPerMessage} ${config.currencyPerMessage > 1 ? config.currencyName + 's' : config.currencyName} for posting a message.`
-          );
+        if (message.author.bot) return;
+        if (!message.guild) return;
+
+        const guildId = message.guild.id;
+        const userId = message.author.id;
+
+        // Handle commands
+        if (message.content.startsWith('!')) {
+          const args = message.content.slice(1).trim().split(/\s+/);
+          const command = args.shift()?.toLowerCase();
+
+          try {
+            switch (command) {
+              case 'balance':
+              case 'bal':
+                await handleBalance(config, storage, message, guildId, userId);
+                break;
+
+              case 'daily':
+                await handleDaily(config, storage, message, guildId, userId);
+                break;
+
+              case 'work':
+                await handleWork(config, storage, message, guildId, userId);
+                break;
+
+              case 'pay':
+                await handlePay(config, storage, message, guildId, userId, args);
+                break;
+
+              case 'shop':
+                await handleShop(config, storage, message);
+                break;
+
+              case 'buy':
+                await handleBuy(config, storage, message, guildId, userId, args);
+                break;
+
+              case 'inventory':
+              case 'inv':
+                await handleInventory(config, storage, message, guildId, userId);
+                break;
+
+              case 'leaderboard':
+              case 'lb':
+                await handleLeaderboard(config, storage, message, guildId);
+                break;
+            }
+          } catch (error: any) {
+            console.error(`Economy command error (${command}):`, error.message);
+            await message.reply(`❌ An error occurred: ${error.message}`);
+          }
+
+          return;
+        }
+
+        // Award currency for messages (with cooldown)
+        if (config.currencyPerMessage > 0) {
+          const balance = await getBalance(storage, guildId, userId);
+          const now = Date.now();
+          const cooldown = config.messageCooldown * 1000;
+
+          if (now - balance.lastMessage >= cooldown) {
+            await updateBalance(storage, guildId, userId, {
+              wallet: balance.wallet + config.currencyPerMessage,
+              lastMessage: now,
+            });
+            await logTransaction(storage, guildId, userId, 'message', config.currencyPerMessage);
+          }
         }
       },
     },
   ],
 
-  onLoad: async (config: EconomyConfig) => {
+  onLoad: async (config: EconomyConfig, storage) => {
     console.log('✅ Economy plugin loaded');
     if (!config.enabled) {
       console.log('  ℹ️  Plugin is disabled');
     }
   },
 
-  onUnload: async () => {
+  onUnload: async (storage) => {
     console.log('❌ Economy plugin unloaded');
   },
 
-  onConfigUpdate: async (newConfig: EconomyConfig) => {
+  onConfigUpdate: async (newConfig: EconomyConfig, storage) => {
     console.log('🔄 Economy plugin config updated');
     console.log(`   Currency: ${newConfig.currencyName}, Per message: ${newConfig.currencyPerMessage}`);
   },
 };
+
+/**
+ * Command: !balance / !bal
+ */
+async function handleBalance(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string,
+  userId: string
+): Promise<void> {
+  const balance = await getBalance(storage, guildId, userId);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x00ff00)
+    .setTitle(`💰 ${message.author.username}'s Balance`)
+    .addFields(
+      { name: '💵 Wallet', value: formatCurrency(balance.wallet, config.currencyName), inline: true },
+      { name: '🏦 Bank', value: formatCurrency(balance.bank, config.currencyName), inline: true },
+      { name: '💎 Total', value: formatCurrency(balance.wallet + balance.bank, config.currencyName), inline: true }
+    )
+    .setTimestamp();
+
+  await message.reply({ embeds: [embed] });
+}
+
+/**
+ * Command: !daily
+ */
+async function handleDaily(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string,
+  userId: string
+): Promise<void> {
+  const balance = await getBalance(storage, guildId, userId);
+  const now = Date.now();
+  const cooldown = 24 * 60 * 60 * 1000; // 24 hours
+
+  if (now - balance.lastDaily < cooldown) {
+    const timeLeft = cooldown - (now - balance.lastDaily);
+    const hoursLeft = Math.floor(timeLeft / (60 * 60 * 1000));
+    const minutesLeft = Math.floor((timeLeft % (60 * 60 * 1000)) / (60 * 1000));
+
+    await message.reply(`⏰ You've already claimed your daily reward! Come back in ${hoursLeft}h ${minutesLeft}m.`);
+    return;
+  }
+
+  await updateBalance(storage, guildId, userId, {
+    wallet: balance.wallet + config.dailyReward,
+    lastDaily: now,
+  });
+
+  await logTransaction(storage, guildId, userId, 'daily', config.dailyReward);
+
+  await message.reply(
+    `🎁 You claimed your daily reward of ${formatCurrency(config.dailyReward, config.currencyName)}!`
+  );
+}
+
+/**
+ * Command: !work
+ */
+async function handleWork(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string,
+  userId: string
+): Promise<void> {
+  const balance = await getBalance(storage, guildId, userId);
+  const now = Date.now();
+  const cooldown = 60 * 60 * 1000; // 1 hour
+
+  if (now - balance.lastWork < cooldown) {
+    const timeLeft = cooldown - (now - balance.lastWork);
+    const minutesLeft = Math.floor(timeLeft / (60 * 1000));
+
+    await message.reply(`⏰ You're tired! Rest for ${minutesLeft} more minutes before working again.`);
+    return;
+  }
+
+  const [min, max] = config.workReward;
+  const reward = random(min, max);
+
+  await updateBalance(storage, guildId, userId, {
+    wallet: balance.wallet + reward,
+    lastWork: now,
+  });
+
+  await logTransaction(storage, guildId, userId, 'work', reward);
+
+  const workMessages = [
+    `🔨 You worked hard and earned ${formatCurrency(reward, config.currencyName)}!`,
+    `💼 You completed a job and got paid ${formatCurrency(reward, config.currencyName)}!`,
+    `⚒️ Your labor earned you ${formatCurrency(reward, config.currencyName)}!`,
+    `🏗️ You finished your shift and made ${formatCurrency(reward, config.currencyName)}!`,
+  ];
+
+  await message.reply(workMessages[random(0, workMessages.length - 1)]);
+}
+
+/**
+ * Command: !pay @user amount
+ */
+async function handlePay(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string,
+  userId: string,
+  args: string[]
+): Promise<void> {
+  const mention = message.mentions.users.first();
+  const amount = parseInt(args[1]);
+
+  if (!mention) {
+    await message.reply('❌ Please mention a user to pay! Usage: `!pay @user <amount>`');
+    return;
+  }
+
+  if (mention.id === userId) {
+    await message.reply('❌ You cannot pay yourself!');
+    return;
+  }
+
+  if (mention.bot) {
+    await message.reply('❌ You cannot pay bots!');
+    return;
+  }
+
+  if (!amount || amount <= 0 || isNaN(amount)) {
+    await message.reply('❌ Please specify a valid amount! Usage: `!pay @user <amount>`');
+    return;
+  }
+
+  const senderBalance = await getBalance(storage, guildId, userId);
+
+  if (senderBalance.wallet < amount) {
+    await message.reply(
+      `❌ You don't have enough ${config.currencyName}s! You have ${formatCurrency(senderBalance.wallet, config.currencyName)} in your wallet.`
+    );
+    return;
+  }
+
+  const recipientBalance = await getBalance(storage, guildId, mention.id);
+
+  // Transfer currency
+  await updateBalance(storage, guildId, userId, { wallet: senderBalance.wallet - amount });
+  await updateBalance(storage, guildId, mention.id, { wallet: recipientBalance.wallet + amount });
+
+  await logTransaction(storage, guildId, userId, 'pay', -amount, { recipient: mention.id });
+  await logTransaction(storage, guildId, mention.id, 'pay', amount, { sender: userId });
+
+  await message.reply(
+    `✅ You paid ${mention.toString()} ${formatCurrency(amount, config.currencyName)}!`
+  );
+}
+
+/**
+ * Command: !shop
+ */
+async function handleShop(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message
+): Promise<void> {
+  const embed = new EmbedBuilder()
+    .setColor(0xffa500)
+    .setTitle('🛒 Shop')
+    .setDescription('Buy items with your hard-earned currency!\nUse `!buy <item> [quantity]` to purchase.')
+    .setTimestamp();
+
+  for (const item of SHOP_ITEMS) {
+    embed.addFields({
+      name: `${item.emoji} ${item.name}`,
+      value: `${item.description}\n💰 ${formatCurrency(item.price, config.currencyName)}`,
+      inline: true,
+    });
+  }
+
+  await message.reply({ embeds: [embed] });
+}
+
+/**
+ * Command: !buy <item> [quantity]
+ */
+async function handleBuy(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string,
+  userId: string,
+  args: string[]
+): Promise<void> {
+  const itemName = args[0]?.toLowerCase();
+  const quantity = parseInt(args[1]) || 1;
+
+  if (!itemName) {
+    await message.reply('❌ Please specify an item to buy! Usage: `!buy <item> [quantity]`');
+    return;
+  }
+
+  if (quantity <= 0 || isNaN(quantity)) {
+    await message.reply('❌ Please specify a valid quantity!');
+    return;
+  }
+
+  const item = SHOP_ITEMS.find((i) => i.id === itemName || i.name.toLowerCase() === itemName);
+
+  if (!item) {
+    await message.reply(`❌ Item not found! Use \`!shop\` to see available items.`);
+    return;
+  }
+
+  const totalCost = item.price * quantity;
+  const balance = await getBalance(storage, guildId, userId);
+
+  if (balance.wallet < totalCost) {
+    await message.reply(
+      `❌ You don't have enough ${config.currencyName}s! You need ${formatCurrency(totalCost, config.currencyName)} but only have ${formatCurrency(balance.wallet, config.currencyName)}.`
+    );
+    return;
+  }
+
+  // Deduct currency
+  await updateBalance(storage, guildId, userId, { wallet: balance.wallet - totalCost });
+
+  // Add to inventory
+  const existing = await storage.inventory.get({ guildId, userId, itemId: item.id });
+  const currentQuantity = existing ? (existing.quantity as number) : 0;
+  await storage.inventory.set({ guildId, userId, itemId: item.id }, { quantity: currentQuantity + quantity });
+
+  await logTransaction(storage, guildId, userId, 'buy', -totalCost, { itemId: item.id, quantity });
+
+  await message.reply(
+    `✅ You bought ${quantity}x ${item.emoji} ${item.name} for ${formatCurrency(totalCost, config.currencyName)}!`
+  );
+}
+
+/**
+ * Command: !inventory / !inv
+ */
+async function handleInventory(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string,
+  userId: string
+): Promise<void> {
+  const items = await storage.inventory.findMany({ where: { guildId, userId } });
+
+  if (items.length === 0) {
+    await message.reply('📦 Your inventory is empty! Use `!shop` to buy items.');
+    return;
+  }
+
+  const embed = new EmbedBuilder()
+    .setColor(0x9b59b6)
+    .setTitle(`📦 ${message.author.username}'s Inventory`)
+    .setTimestamp();
+
+  for (const invItem of items) {
+    const shopItem = SHOP_ITEMS.find((i) => i.id === invItem.itemId);
+    if (shopItem) {
+      embed.addFields({
+        name: `${shopItem.emoji} ${shopItem.name}`,
+        value: `Quantity: ${invItem.quantity}`,
+        inline: true,
+      });
+    }
+  }
+
+  await message.reply({ embeds: [embed] });
+}
+
+/**
+ * Command: !leaderboard / !lb
+ */
+async function handleLeaderboard(
+  config: EconomyConfig,
+  storage: PluginStorage<typeof economyStorageSchema>,
+  message: Message,
+  guildId: string
+): Promise<void> {
+  const allBalances = await storage.balances.findMany({ where: { guildId } });
+
+  if (allBalances.length === 0) {
+    await message.reply('📊 No economy data yet!');
+    return;
+  }
+
+  // Calculate total wealth and sort
+  const ranked = allBalances
+    .map((b) => ({
+      userId: b.userId as string,
+      total: (b.wallet as number) + (b.bank as number),
+    }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 10); // Top 10
+
+  const embed = new EmbedBuilder()
+    .setColor(0xffd700)
+    .setTitle('🏆 Economy Leaderboard')
+    .setDescription('Top 10 richest members')
+    .setTimestamp();
+
+  let description = '';
+  for (let i = 0; i < ranked.length; i++) {
+    const user = await message.guild?.members.fetch(ranked[i].userId);
+    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`;
+    description += `${medal} **${user?.user.username || 'Unknown'}** - ${formatCurrency(ranked[i].total, config.currencyName)}\n`;
+  }
+
+  embed.setDescription(description);
+  await message.reply({ embeds: [embed] });
+}
 
 export default economyPlugin;

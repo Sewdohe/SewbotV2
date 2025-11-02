@@ -1,6 +1,7 @@
 import { Client, ClientEvents, Collection } from 'discord.js';
-import { Plugin, PluginMetadata, parsePluginForRegistration } from '@discord-bot-manager/shared';
+import { Plugin, PluginMetadata, parsePluginForRegistration, PluginStorage } from '@discord-bot-manager/shared';
 import { ApiClient } from '../api/ApiClient';
+import { createPluginStorage } from './PluginStorage';
 import path from 'path';
 import fs from 'fs';
 import axios from 'axios';
@@ -10,6 +11,7 @@ import axios from 'axios';
  */
 export class PluginManager {
   private plugins = new Map<string, Plugin>();
+  private pluginStorages = new Map<string, PluginStorage>(); // pluginId -> storage API
   private guildConfigs = new Map<string, Map<string, any>>(); // guildId -> pluginId -> config
   private guildEnabledPlugins = new Map<string, Set<string>>(); // guildId -> Set<pluginId>
 
@@ -63,6 +65,12 @@ export class PluginManager {
     // Store plugin
     this.plugins.set(plugin.metadata.id, plugin);
 
+    // Create storage API if plugin defines storage schema
+    if (plugin.storage) {
+      const storage = createPluginStorage(plugin.metadata.id, plugin.storage);
+      this.pluginStorages.set(plugin.metadata.id, storage);
+    }
+
     console.log(`  ✓ Loaded plugin: ${plugin.metadata.name} v${plugin.metadata.version}`);
   }
 
@@ -87,9 +95,10 @@ export class PluginManager {
     }
     this.guildEnabledPlugins.get(guildId)!.add(pluginId);
 
-    // Call onLoad hook
+    // Call onLoad hook with storage
     if (plugin.onLoad) {
-      await plugin.onLoad(config);
+      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
+      await plugin.onLoad(config, storage);
     }
 
     console.log(`✅ Enabled plugin ${pluginId} for guild ${guildId}`);
@@ -107,9 +116,10 @@ export class PluginManager {
     // Remove from enabled set
     this.guildEnabledPlugins.get(guildId)?.delete(pluginId);
 
-    // Call onUnload hook
+    // Call onUnload hook with storage
     if (plugin.onUnload) {
-      await plugin.onUnload();
+      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
+      await plugin.onUnload(storage);
     }
 
     console.log(`❌ Disabled plugin ${pluginId} for guild ${guildId}`);
@@ -130,9 +140,10 @@ export class PluginManager {
     }
     this.guildConfigs.get(guildId)!.set(pluginId, newConfig);
 
-    // Call onConfigUpdate hook if enabled
+    // Call onConfigUpdate hook if enabled, with storage
     if (this.isPluginEnabled(guildId, pluginId) && plugin.onConfigUpdate) {
-      await plugin.onConfigUpdate(newConfig);
+      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
+      await plugin.onConfigUpdate(newConfig, storage);
     }
 
     console.log(`🔄 Updated config for plugin ${pluginId} in guild ${guildId}`);
@@ -154,6 +165,7 @@ async executePluginEvents<K extends keyof ClientEvents>(
       if (!plugin || !plugin.events) continue;
 
       const config = this.getPluginConfig(guildId, pluginId);
+      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
 
       for (const event of plugin.events) {
         if (event.event === eventName) {
@@ -162,7 +174,7 @@ async executePluginEvents<K extends keyof ClientEvents>(
             // We know this is type-safe because event.event === eventName,
             // so we tell TypeScript to skip the "too complex" check.
             const unsafeEvent = event as any;
-            await unsafeEvent.execute(config, ...args);
+            await unsafeEvent.execute(config, storage, ...args);
 
           } catch (error: any) {
             console.error(`Error executing ${eventName} for plugin ${pluginId}:`, error.message);

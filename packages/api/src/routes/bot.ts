@@ -230,6 +230,207 @@ router.post('/plugins/register', async (req, res) => {
 });
 
 /**
+ * GET /bot/storage/:pluginId/:collection
+ * Get a single record from plugin storage
+ */
+router.get('/storage/:pluginId/:collection', async (req, res) => {
+  const { pluginId, collection } = req.params;
+  const keyValues = req.query;
+
+  try {
+    const { prisma } = await import('../prisma');
+
+    const key = JSON.stringify(keyValues);
+    const record = await prisma.pluginData.findUnique({
+      where: {
+        pluginId_collection_key: {
+          pluginId,
+          collection,
+          key,
+        },
+      },
+    });
+
+    if (!record) {
+      return res.status(404).json({ error: 'Record not found' });
+    }
+
+    const data = JSON.parse(record.data);
+    res.json(data);
+  } catch (error: any) {
+    console.error('Get plugin storage error:', error);
+    res.status(500).json({ error: 'Failed to get record' });
+  }
+});
+
+/**
+ * POST /bot/storage/:pluginId/:collection
+ * Set/update a record in plugin storage
+ */
+router.post('/storage/:pluginId/:collection', async (req, res) => {
+  const { pluginId, collection } = req.params;
+  const { key: keyValues, data } = req.body;
+
+  try {
+    const { prisma } = await import('../prisma');
+
+    const key = JSON.stringify(keyValues);
+    const dataJson = JSON.stringify(data);
+
+    await prisma.pluginData.upsert({
+      where: {
+        pluginId_collection_key: {
+          pluginId,
+          collection,
+          key,
+        },
+      },
+      update: {
+        data: dataJson,
+      },
+      create: {
+        pluginId,
+        collection,
+        key,
+        data: dataJson,
+      },
+    });
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Set plugin storage error:', error);
+    res.status(500).json({ error: 'Failed to set record' });
+  }
+});
+
+/**
+ * DELETE /bot/storage/:pluginId/:collection
+ * Delete a record from plugin storage
+ */
+router.delete('/storage/:pluginId/:collection', async (req, res) => {
+  const { pluginId, collection } = req.params;
+  const keyValues = req.query;
+
+  try {
+    const { prisma } = await import('../prisma');
+
+    const key = JSON.stringify(keyValues);
+    await prisma.pluginData.delete({
+      where: {
+        pluginId_collection_key: {
+          pluginId,
+          collection,
+          key,
+        },
+      },
+    });
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('Delete plugin storage error:', error);
+    res.status(500).json({ error: 'Failed to delete record' });
+  }
+});
+
+/**
+ * POST /bot/storage/:pluginId/:collection/query
+ * Query multiple records from plugin storage
+ */
+router.post('/storage/:pluginId/:collection/query', async (req, res) => {
+  const { pluginId, collection } = req.params;
+  const { where, orderBy, limit, offset } = req.body;
+
+  try {
+    const { prisma } = await import('../prisma');
+
+    // Get all records for this plugin/collection
+    const records = await prisma.pluginData.findMany({
+      where: {
+        pluginId,
+        collection,
+      },
+    });
+
+    // Parse and filter in-memory (simple filtering for now)
+    let results = records.map((r) => ({
+      ...JSON.parse(r.key),
+      ...JSON.parse(r.data),
+    }));
+
+    // Apply where filter
+    if (where) {
+      results = results.filter((item) => {
+        for (const [key, value] of Object.entries(where)) {
+          if (item[key] !== value) return false;
+        }
+        return true;
+      });
+    }
+
+    // Apply orderBy
+    if (orderBy) {
+      const [[field, direction]] = Object.entries(orderBy);
+      results.sort((a, b) => {
+        const aVal = a[field];
+        const bVal = b[field];
+        if (aVal < bVal) return direction === 'asc' ? -1 : 1;
+        if (aVal > bVal) return direction === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+
+    // Apply pagination
+    if (offset) results = results.slice(offset);
+    if (limit) results = results.slice(0, limit);
+
+    res.json(results);
+  } catch (error: any) {
+    console.error('Query plugin storage error:', error);
+    res.status(500).json({ error: 'Failed to query records' });
+  }
+});
+
+/**
+ * POST /bot/storage/:pluginId/:collection/count
+ * Count records in plugin storage
+ */
+router.post('/storage/:pluginId/:collection/count', async (req, res) => {
+  const { pluginId, collection } = req.params;
+  const { where } = req.body;
+
+  try {
+    const { prisma } = await import('../prisma');
+
+    const records = await prisma.pluginData.findMany({
+      where: {
+        pluginId,
+        collection,
+      },
+    });
+
+    // Parse and filter in-memory
+    let results = records.map((r) => ({
+      ...JSON.parse(r.key),
+      ...JSON.parse(r.data),
+    }));
+
+    if (where) {
+      results = results.filter((item) => {
+        for (const [key, value] of Object.entries(where)) {
+          if (item[key] !== value) return false;
+        }
+        return true;
+      });
+    }
+
+    res.json({ count: results.length });
+  } catch (error: any) {
+    console.error('Count plugin storage error:', error);
+    res.status(500).json({ error: 'Failed to count records' });
+  }
+});
+
+/**
  * Migrate all guild configs for a plugin to a new schema
  */
 async function migrateGuildConfigs(pluginId: string, newSchemaJson: string) {
