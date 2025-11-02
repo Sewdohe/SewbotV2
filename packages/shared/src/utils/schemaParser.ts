@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { ParsedConfigSchema, ParsedConfigField, FieldMetadata } from '../types/config';
+import type { Plugin } from '../types/plugin';
+import { getZodMetadata } from './zodExtensions';
 
 /**
  * Parse a Zod schema into a format suitable for UI rendering
@@ -39,8 +41,8 @@ function parseZodType(key: string, zodType: z.ZodTypeAny): ParsedConfigField {
     unwrapped = unwrapped._def.innerType;
   }
 
-  // Extract metadata from Zod schema
-  const metadata: FieldMetadata = (zodType as any)._def.metadata || {};
+  // Extract metadata from Zod schema (using our custom .meta() extension)
+  const metadata: FieldMetadata = getZodMetadata(zodType) || {};
   const description = (zodType as any)._def.description;
 
   // Determine type and validation
@@ -132,4 +134,33 @@ function inferUIType(field: ParsedConfigField): FieldMetadata['uiType'] {
 
   // Default to text
   return 'text';
+}
+
+/**
+ * Convert a full Plugin object into database-ready format
+ * This is used for automatic plugin registration
+ */
+export interface PluginRegistrationData {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  author: string;
+  configSchema: string; // JSON stringified ParsedConfigSchema
+}
+
+export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationData {
+  const { metadata } = plugin;
+
+  // Parse the Zod schema into UI-friendly format
+  const parsedSchema = parseZodSchema(metadata.configSchema as z.ZodObject<any>);
+
+  return {
+    id: metadata.id,
+    name: metadata.name,
+    description: metadata.description,
+    version: metadata.version,
+    author: metadata.author,
+    configSchema: JSON.stringify(parsedSchema),
+  };
 }

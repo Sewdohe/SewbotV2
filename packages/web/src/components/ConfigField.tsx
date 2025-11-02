@@ -133,8 +133,8 @@ export function ConfigField({ guildId, field, value, onChange, allValues }: Conf
             type="number"
             value={value ?? ''}
             onChange={(e) => onChange(parseFloat(e.target.value))}
-            min={field.validation.min}
-            max={field.validation.max}
+            min={field.metadata.min ?? field.validation?.min}
+            max={field.metadata.max ?? field.validation?.max}
             className="input w-full"
             required={field.required}
           />

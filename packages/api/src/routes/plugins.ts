@@ -178,7 +178,7 @@ router.patch('/:guildId/:pluginId/config', async (req, res) => {
  * Enable a plugin for a guild
  */
 router.post('/:guildId/:pluginId/enable', async (req, res) => {
-  console.log(`[API] HIT: POST /plugins/${req.params.guildId}/${req.params.pluginId}/enable`);
+  // console.log(`[API] HIT: POST /plugins/${req.params.guildId}/${req.params.pluginId}/enable`);
   const { guildId, pluginId } = req.params;
 
   try {

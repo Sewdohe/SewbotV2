@@ -1,28 +1,87 @@
-import { Plugin } from '@discord-bot-manager/shared';
-import { z } from 'zod';
+import { Plugin, z } from '@discord-bot-manager/shared';
 import { GuildMember, TextChannel, EmbedBuilder } from 'discord.js';
 
 /**
  * Configuration schema for the welcome message plugin
- * Note: For now, using simple Zod schema. UI metadata will be handled by API layer.
+ * Uses Zod with .meta() extension for UI metadata
  */
 const welcomeConfigSchema = z.object({
-  enabled: z.boolean().default(true).describe('Enable welcome messages'),
-  channelId: z.string().describe('Channel to send welcome messages'),
+  enabled: z
+    .boolean()
+    .default(true)
+    .describe('Enable welcome messages')
+    .meta({
+      uiType: 'checkbox',
+      label: 'Enable Welcome Messages',
+      helpText: 'Toggle to enable or disable welcome messages for new members',
+    }),
+
+  channelId: z
+    .string()
+    .describe('Channel to send welcome messages')
+    .meta({
+      uiType: 'channel-select',
+      label: 'Welcome Channel',
+      helpText: 'Select the channel where welcome messages will be sent',
+    }),
+
   message: z
     .string()
-    .min(1)
-    .max(2000)
     .default('Welcome {user} to {server}!')
-    .describe('Welcome message text. Use {user} for mention, {server} for server name, {username} for username'),
-  useEmbed: z.boolean().default(true).describe('Send as embed instead of plain text'),
+    .describe('Welcome message text. Use {user} for mention, {server} for server name, {username} for username')
+    .meta({
+      uiType: 'textarea',
+      label: 'Welcome Message',
+      placeholder: 'Welcome {user} to {server}!',
+      helpText: 'Use {user} for mention, {server} for server name, {username} for username',
+      rows: 3,
+    }),
+
+  useEmbed: z
+    .boolean()
+    .default(true)
+    .describe('Send as embed instead of plain text')
+    .meta({
+      uiType: 'checkbox',
+      label: 'Use Embed',
+      helpText: 'Send the welcome message as a rich embed with colors and formatting',
+    }),
+
   embedColor: z
     .string()
     .regex(/^#[0-9A-F]{6}$/i)
     .default('#5865F2')
-    .describe('Embed color in hex format (e.g., #5865F2)'),
-  includeAvatar: z.boolean().default(true).describe('Show user avatar in embed'),
-  pingRole: z.string().optional().describe('Role ID to ping when someone joins (optional)'),
+    .describe('Embed color in hex format (e.g., #5865F2)')
+    .meta({
+      uiType: 'color-picker',
+      label: 'Embed Color',
+      helpText: 'Choose the color for the embed border',
+    }),
+
+  includeAvatar: z
+    .boolean()
+    .default(true)
+    .describe('Show user avatar in embed')
+    .meta({
+      uiType: 'checkbox',
+      label: 'Show Avatar',
+      helpText: 'Display the new member\'s avatar in the embed',
+      showIf: {
+        field: 'useEmbed',
+        equals: true,
+      },
+    }),
+
+  pingRole: z
+    .string()
+    .optional()
+    .describe('Role ID to ping when someone joins (optional)')
+    .meta({
+      uiType: 'role-select',
+      label: 'Ping Role (Optional)',
+      helpText: 'Select a role to ping when a new member joins (leave empty for no ping)',
+      nullable: true,
+    }),
 });
 
 type WelcomeConfig = z.infer<typeof welcomeConfigSchema>;

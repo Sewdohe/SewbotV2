@@ -1,8 +1,9 @@
 import { Client, ClientEvents, Collection } from 'discord.js';
-import { Plugin, PluginMetadata } from '@discord-bot-manager/shared';
+import { Plugin, PluginMetadata, parsePluginForRegistration } from '@discord-bot-manager/shared';
 import { ApiClient } from '../api/ApiClient';
 import path from 'path';
 import fs from 'fs';
+import axios from 'axios';
 
 /**
  * Manages plugin loading, configuration, and lifecycle
@@ -190,6 +191,91 @@ async executePluginEvents<K extends keyof ClientEvents>(
    */
   getPlugins(): PluginMetadata[] {
     return Array.from(this.plugins.values()).map((p) => p.metadata);
+  }
+
+  /**
+   * Fetch and enable all plugins that are enabled for guilds
+   * Called during bot startup to restore plugin states
+   */
+  async syncPluginStatesFromApi(): Promise<void> {
+    try {
+      console.log('📥 Syncing plugin states from API...');
+
+      for (const [guildId] of this.client.guilds.cache) {
+        const response = await axios.get(
+          `${process.env.API_URL}/bot/guilds/${guildId}/plugins`,
+          {
+            headers: {
+              Authorization: `Bearer ${process.env.API_KEY}`,
+            },
+          }
+        );
+
+        const configs = response.data;
+
+        for (const config of configs) {
+          if (config.enabled) {
+            try {
+              const parsedConfig = JSON.parse(config.config);
+              await this.enablePluginForGuild(guildId, config.pluginId, parsedConfig);
+            } catch (error: any) {
+              console.error(`Failed to enable ${config.pluginId} for guild ${guildId}:`, error.message);
+            }
+          }
+        }
+      }
+
+      console.log('✅ Plugin states synced');
+    } catch (error: any) {
+      console.error('Failed to sync plugin states:', error.message);
+    }
+  }
+
+  /**
+   * Register all loaded plugins with the API
+   * Called during bot startup to auto-sync plugins to database
+   */
+  async registerPluginsWithApi(): Promise<void> {
+    if (this.plugins.size === 0) {
+      console.warn('No plugins loaded to register');
+      return;
+    }
+
+    try {
+      console.log(`📝 Registering ${this.plugins.size} plugins with API...`);
+
+      // Convert all loaded plugins to registration format
+      const pluginData = Array.from(this.plugins.values()).map((plugin) =>
+        parsePluginForRegistration(plugin)
+      );
+
+      // Call API registration endpoint
+      const response = await axios.post(
+        `${process.env.API_URL}/bot/plugins/register`,
+        { plugins: pluginData },
+        {
+          headers: {
+            Authorization: `Bearer ${process.env.API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      const results = response.data;
+
+      if (results.created.length > 0) {
+        console.log(`   ✅ Registered ${results.created.length} new plugins`);
+      }
+      if (results.updated.length > 0) {
+        console.log(`   🔄 Updated ${results.updated.length} existing plugins`);
+      }
+      if (results.errors.length > 0) {
+        console.error(`   ❌ Failed to register ${results.errors.length} plugins:`, results.errors);
+      }
+    } catch (error: any) {
+      console.error('Failed to register plugins with API:', error.message);
+      console.warn('⚠️  Plugins may not appear in web dashboard until next restart');
+    }
   }
 
   /**

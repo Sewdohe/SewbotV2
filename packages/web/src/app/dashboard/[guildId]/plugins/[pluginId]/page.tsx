@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { ConfigField } from '@/components/ConfigField';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 
 interface ParsedField {
   key: string;
@@ -23,7 +23,7 @@ interface ParsedField {
 
 export default function PluginConfigPage() {
   const params = useParams();
-  const router = useRouter();
+  // const _router = useRouter();
   const guildId = params.guildId as string;
   const pluginId = params.pluginId as string;
 

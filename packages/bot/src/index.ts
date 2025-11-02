@@ -46,6 +46,12 @@ client.once(Events.ClientReady, async () => {
   // Load all plugins
   await pluginManager.loadAllPlugins();
 
+  // Register plugins with API (auto-sync to database)
+  await pluginManager.registerPluginsWithApi();
+
+  // Sync plugin states (enable plugins that are already enabled in database)
+  await pluginManager.syncPluginStatesFromApi();
+
   // Connect to API
   await apiClient.connect();
 
