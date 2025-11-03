@@ -1,7 +1,9 @@
 import express from 'express';
 import session from 'express-session';
+import { PrismaSessionStore } from '@rabithua/prisma-session-store';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { prisma } from './prisma';
 
 // Load environment variables
 dotenv.config();
@@ -39,6 +41,10 @@ app.use(
       maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
       sameSite: 'lax',
     },
+    store: new PrismaSessionStore({
+      prisma: prisma,
+      checkPeriod: 2 * 60 * 1000, // 2 minutes
+    }),
   })
 );
 

@@ -7,11 +7,10 @@
     "packages/*"
   ],
   "scripts": {
-    "dev:bot": "cd packages/bot && bun run dev",
-    "dev:api": "cd packages/api && bun run dev",
-    "dev:web": "cd packages/web && bun run dev",
     "dev": "concurrently \"bun:dev:*\"",
     "build": "cd packages/shared && bun run build && cd ../.. && cd packages/bot && bun run build && cd ../.. && cd packages/api && bun run build && cd ../.. && cd packages/web && bun run build",
+    "start": "concurrently --raw \"bun run start:api\" \"bun run start:bot\" \"bun run start:web\"",
+    "deploy:setup": "bun run prisma:push",
     "build:shared": "cd packages/shared && bun run build",
     "build:bot": "cd packages/bot && bun run build",
     "build:api": "cd packages/api && bun run build",
@@ -25,7 +24,8 @@
     "prisma:push": "cd packages/api && bun run prisma:push",
     "prisma:seed": "cd packages/api && bun run prisma:seed",
     "lint": "eslint . --ext .ts,.tsx",
-    "format": "prettier --write \"**/*.{ts,tsx,json,md}\""
+    "format": "prettier --write \"**/*.{ts,tsx,json,md}\"",
+    "deploy": "bash build.sh"
   },
   "devDependencies": {
     "@types/node": "^20.10.6",

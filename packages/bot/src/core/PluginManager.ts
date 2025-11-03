@@ -26,12 +26,28 @@ export class PluginManager {
    * Load all plugins from the plugins directory
    */
   async loadAllPlugins(): Promise<void> {
-    const pluginsDir = path.join(__dirname, '../plugins');
+    // Use process.cwd() instead of __dirname because Bun bundles hardcode __dirname
+    // process.cwd() when running from packages/bot
+    const potentialPaths = [
+      path.join(process.cwd(), 'src/plugins'), // Running from packages/bot
+      path.join(__dirname, '../plugins'), // Dev mode fallback
+    ];
 
-    if (!fs.existsSync(pluginsDir)) {
-      console.warn('Plugins directory not found');
+    console.log('🔍 Searching for plugins directory...');
+    console.log('   process.cwd():', process.cwd());
+    potentialPaths.forEach(p => {
+      console.log(`   Checking: ${p} - ${fs.existsSync(p) ? '✅ EXISTS' : '❌ NOT FOUND'}`);
+    });
+
+    const pluginsDir = potentialPaths.find(p => fs.existsSync(p));
+
+    if (!pluginsDir) {
+      console.warn('❌ Plugins directory not found');
+      console.warn('   Tried paths:', potentialPaths);
       return;
     }
+
+    console.log('✅ Found plugins directory:', pluginsDir);
 
     const pluginDirs = fs.readdirSync(pluginsDir).filter((file) => {
       const stat = fs.statSync(path.join(pluginsDir, file));

@@ -62,17 +62,8 @@ router.get('/callback', async (req, res) => {
       },
     });
 
-    // Create session
-    const session = await prisma.session.create({
-      data: {
-        userId: user.id,
-        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
-      },
-    });
-
     // Set session cookie
     req.session.userId = user.id;
-    req.session.sessionId = session.id;
 
     // Redirect to frontend dashboard
     res.redirect(`${process.env.FRONTEND_URL}/dashboard`);

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import Link from 'next/link';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
 
 interface Guild {
   id: string;
@@ -12,24 +13,41 @@ interface Guild {
   botPresent: boolean;
 }
 
+interface User {
+  id: string;
+  username: string;
+  discriminator: string;
+  avatar: string | null;
+}
+
 export default function DashboardPage() {
+  const [user, setUser] = useState<User | null>(null);
   const [guilds, setGuilds] = useState<Guild[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
 
   useEffect(() => {
-    loadGuilds();
-  }, []);
+    async function checkAuthAndLoad() {
+      try {
+        const userData = await api.getMe();
+        setUser(userData);
+        await loadGuilds();
+      } catch (err) {
+        router.push('/'); // Redirect to login if not authenticated
+      }
+    }
+    checkAuthAndLoad();
+  }, [router]);
 
   async function loadGuilds() {
     try {
+      setLoading(true);
       const data = await api.getGuilds();
       setGuilds(data);
       setError(null);
     } catch (err: any) {
       console.error('Failed to load guilds:', err);
-
-      // Check if it's a rate limit error
       if (err.message.includes('rate limit') || err.message.includes('429')) {
         setError('Discord rate limit reached. The data is being cached. Please wait a moment and refresh.');
       } else {
@@ -47,7 +65,7 @@ export default function DashboardPage() {
     return null;
   }
 
-  if (loading) {
+  if (loading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-xl">Loading...</div>
