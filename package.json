@@ -8,6 +8,10 @@
   ],
   "scripts": {
     "dev": "concurrently \"bun:dev:*\"",
+    "dev:shared": "cd packages/shared && bun run dev",
+    "dev:api": "cd packages/api && bun run dev",
+    "dev:bot": "cd packages/bot && bun run dev",
+    "dev:web": "cd packages/web && bun run dev",
     "build": "cd packages/shared && bun run build && cd ../.. && cd packages/bot && bun run build && cd ../.. && cd packages/api && bun run build && cd ../.. && cd packages/web && bun run build",
     "start": "concurrently --raw \"bun run start:api\" \"bun run start:bot\" \"bun run start:web\"",
     "deploy:setup": "bun run prisma:push",
