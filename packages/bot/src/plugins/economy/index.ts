@@ -2,6 +2,11 @@ import { Plugin, z, PluginStorageSchema, PluginStorage, PluginContext } from '@d
 import { Message, EmbedBuilder } from 'discord.js';
 
 /**
+ * Module-level storage reference (shared across all guilds, guildId is part of keys)
+ */
+let pluginStorage: PluginStorage<any> | null = null;
+
+/**
  * Configuration schema for the economy plugin
  */
 const economyConfigSchema = z.object({
@@ -305,10 +310,11 @@ const economyPlugin: Plugin = {
 
   onLoad: async (context: PluginContext) => {
     const config = context.config as EconomyConfig;
-    const storage = context.storage as PluginStorage<typeof economyStorageSchema>;
 
-    // Initialize API with storage bound via closure
-    economyPlugin.api = createEconomyAPI(storage);
+    // Set module-level storage reference (only needs to happen once)
+    if (!pluginStorage) {
+      pluginStorage = context.storage as PluginStorage<typeof economyStorageSchema>;
+    }
 
     console.log('✅ Economy plugin loaded');
     if (!config.enabled) {
@@ -327,34 +333,25 @@ const economyPlugin: Plugin = {
   },
 
   api: {
-    // Placeholder - will be replaced in onLoad with storage-bound functions
-    getBalance: async () => { throw new Error('Economy plugin not initialized'); },
-    addCurrency: async () => { throw new Error('Economy plugin not initialized'); },
-  },
-};
-
-/**
- * Create economy API with storage bound via closure
- */
-function createEconomyAPI(storage: PluginStorage<typeof economyStorageSchema>) {
-  return {
     /**
      * Get a user's balance in a guild
      */
     getBalance: async (guildId: string, userId: string) => {
-      return await getBalance(storage, guildId, userId);
+      if (!pluginStorage) throw new Error('Economy plugin not initialized');
+      return await getBalance(pluginStorage, guildId, userId);
     },
 
     /**
      * Add currency to a user's wallet
      */
     addCurrency: async (guildId: string, userId: string, amount: number) => {
-      const balance = await getBalance(storage, guildId, userId);
-      await updateBalance(storage, guildId, userId, { wallet: balance.wallet + amount });
-      await logTransaction(storage, guildId, userId, 'api-add', amount);
+      if (!pluginStorage) throw new Error('Economy plugin not initialized');
+      const balance = await getBalance(pluginStorage, guildId, userId);
+      await updateBalance(pluginStorage, guildId, userId, { wallet: balance.wallet + amount });
+      await logTransaction(pluginStorage, guildId, userId, 'api-add', amount);
     },
-  };
-}
+  },
+};
 
 /**
  * Command: !balance / !bal
