@@ -1,5 +1,5 @@
 import { Plugin, z, PluginContext, PluginStorageSchema } from '@discord-bot-manager/shared';
-import { Message, EmbedBuilder } from 'discord.js';
+import { Message, EmbedBuilder, ChatInputCommandInteraction, ApplicationCommandOptionType } from 'discord.js';
 
 /**
  * Configuration schema for the counting game plugin
@@ -178,6 +178,73 @@ const countingGamePlugin: Plugin = {
 
   storage: countingStorageSchema,
 
+  commands: [
+    {
+      name: 'countingleaderboard',
+      description: 'View the counting game leaderboard',
+      execute: async (interaction: ChatInputCommandInteraction, context: PluginContext) => {
+        const storage = context.storage;
+        const guildId = interaction.guild!.id;
+
+        const allStats = await storage.userStats.findMany({ where: { guildId } });
+
+        if (allStats.length === 0) {
+          await interaction.reply('📊 No counting stats yet!');
+          return;
+        }
+
+        const ranked = allStats
+          .map((s: any) => ({
+            userId: s.userId,
+            countsContributed: s.countsContributed,
+          }))
+          .sort((a: any, b: any) => b.countsContributed - a.countsContributed)
+          .slice(0, 10);
+
+        const embed = new EmbedBuilder()
+          .setColor(0x5865f2)
+          .setTitle('🔢 Counting Game Leaderboard')
+          .setDescription('Top 10 counters')
+          .setTimestamp();
+
+        let description = '';
+        for (let i = 0; i < ranked.length; i++) {
+          const user = await interaction.guild?.members.fetch(ranked[i].userId);
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`;
+          description += `${medal} **${user?.user.username || 'Unknown'}** - ${ranked[i].countsContributed} counts\n`;
+        }
+
+        embed.setDescription(description);
+        await interaction.reply({ embeds: [embed] });
+      },
+    },
+    {
+      name: 'countingstats',
+      description: 'View counting game statistics',
+      execute: async (interaction: ChatInputCommandInteraction, context: PluginContext) => {
+        const storage = context.storage;
+        const guildId = interaction.guild!.id;
+        const userId = interaction.user.id;
+
+        const gameState = await getGameState(storage, guildId);
+        const userStats = await getUserStats(storage, guildId, userId);
+
+        const embed = new EmbedBuilder()
+          .setColor(0x5865f2)
+          .setTitle(`📊 Counting Stats for ${interaction.user.username}`)
+          .addFields(
+            { name: 'Current Count', value: gameState.currentCount.toString(), inline: true },
+            { name: 'Highest Count', value: gameState.highestCount.toString(), inline: true },
+            { name: 'Your Contributions', value: userStats.countsContributed.toString(), inline: true },
+            { name: 'Mistakes Made', value: userStats.mistakesMade.toString(), inline: true }
+          )
+          .setTimestamp();
+
+        await interaction.reply({ embeds: [embed] });
+      },
+    },
+  ],
+
   events: [
     {
       event: 'messageCreate',
@@ -192,18 +259,6 @@ const countingGamePlugin: Plugin = {
 
         const guildId = message.guild.id;
         const userId = message.author.id;
-
-        // Handle leaderboard command
-        if (message.content.toLowerCase() === '!countlb') {
-          await handleLeaderboard(context, message, storage, guildId);
-          return;
-        }
-
-        // Handle stats command
-        if (message.content.toLowerCase() === '!countstats') {
-          await handleStats(context, message, storage, guildId, userId);
-          return;
-        }
 
         // Parse the number
         const numMatch = message.content.match(/^(\d+)$/);
@@ -323,75 +378,5 @@ const countingGamePlugin: Plugin = {
     console.log('❌ Counting Game plugin unloaded');
   },
 };
-
-/**
- * Command: !countlb
- * Show counting leaderboard
- */
-async function handleLeaderboard(
-  context: PluginContext,
-  message: Message,
-  storage: any,
-  guildId: string
-): Promise<void> {
-  const allStats = await storage.userStats.findMany({ where: { guildId } });
-
-  if (allStats.length === 0) {
-    await message.reply('📊 No counting stats yet!');
-    return;
-  }
-
-  const ranked = allStats
-    .map((s: any) => ({
-      userId: s.userId,
-      countsContributed: s.countsContributed,
-    }))
-    .sort((a: any, b: any) => b.countsContributed - a.countsContributed)
-    .slice(0, 10);
-
-  const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle('🔢 Counting Game Leaderboard')
-    .setDescription('Top 10 counters')
-    .setTimestamp();
-
-  let description = '';
-  for (let i = 0; i < ranked.length; i++) {
-    const user = await message.guild?.members.fetch(ranked[i].userId);
-    const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`;
-    description += `${medal} **${user?.user.username || 'Unknown'}** - ${ranked[i].countsContributed} counts\n`;
-  }
-
-  embed.setDescription(description);
-  await message.reply({ embeds: [embed] });
-}
-
-/**
- * Command: !countstats
- * Show user counting stats
- */
-async function handleStats(
-  context: PluginContext,
-  message: Message,
-  storage: any,
-  guildId: string,
-  userId: string
-): Promise<void> {
-  const gameState = await getGameState(storage, guildId);
-  const userStats = await getUserStats(storage, guildId, userId);
-
-  const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(`📊 Counting Stats for ${message.author.username}`)
-    .addFields(
-      { name: 'Current Count', value: gameState.currentCount.toString(), inline: true },
-      { name: 'Highest Count', value: gameState.highestCount.toString(), inline: true },
-      { name: 'Your Contributions', value: userStats.countsContributed.toString(), inline: true },
-      { name: 'Mistakes Made', value: userStats.mistakesMade.toString(), inline: true }
-    )
-    .setTimestamp();
-
-  await message.reply({ embeds: [embed] });
-}
 
 export default countingGamePlugin;

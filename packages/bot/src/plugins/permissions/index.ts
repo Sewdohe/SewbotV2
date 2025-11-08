@@ -1,4 +1,4 @@
-import { Plugin, z, PluginContext, PluginStorageSchema } from '@discord-bot-manager/shared';
+import { Plugin, z, PluginContext, PluginStorageSchema, PermissionLevel } from '@discord-bot-manager/shared';
 import { GuildMember } from 'discord.js';
 
 /**
@@ -27,16 +27,6 @@ const permissionsConfigSchema = z.object({
 });
 
 type PermissionsConfig = z.infer<typeof permissionsConfigSchema>;
-
-/**
- * Permission levels
- */
-export enum PermissionLevel {
-  USER = 0,
-  MODERATOR = 1,
-  ADMIN = 2,
-  OWNER = 3,
-}
 
 /**
  * Check if a member has a specific permission level

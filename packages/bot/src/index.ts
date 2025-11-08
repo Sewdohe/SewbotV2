@@ -2,6 +2,7 @@ import { Client, GatewayIntentBits, Events } from 'discord.js';
 import dotenv from 'dotenv';
 import { ApiClient } from './api/ApiClient';
 import { PluginManager } from './core/PluginManager';
+import { CommandManager } from './core/CommandManager';
 
 // Load environment variables
 dotenv.config();
@@ -9,6 +10,11 @@ dotenv.config();
 // Validate environment variables
 if (!process.env.DISCORD_TOKEN) {
   console.error('❌ DISCORD_TOKEN is required');
+  process.exit(1);
+}
+
+if (!process.env.DISCORD_CLIENT_ID) {
+  console.error('❌ DISCORD_CLIENT_ID is required (your application ID)');
   process.exit(1);
 }
 
@@ -35,8 +41,14 @@ const apiClient = new ApiClient({
   pollingInterval: parseInt(process.env.POLLING_INTERVAL || '30000'),
 });
 
+// Create command manager for slash commands
+const commandManager = new CommandManager(
+  process.env.DISCORD_TOKEN,
+  process.env.DISCORD_CLIENT_ID
+);
+
 // Create plugin manager
-const pluginManager = new PluginManager(client, apiClient);
+const pluginManager = new PluginManager(client, apiClient, commandManager);
 
 // Discord event handlers
 client.once(Events.ClientReady, async () => {
@@ -84,6 +96,18 @@ client.on(Events.GuildMemberAdd, async (member) => {
 client.on(Events.MessageCreate, async (message) => {
   if (!message.guild) return;
   await pluginManager.executePluginEvents(message.guild.id, 'messageCreate', message);
+});
+
+// Slash command interactions (for plugins)
+client.on(Events.InteractionCreate, async (interaction) => {
+  if (!interaction.isChatInputCommand()) return;
+  if (!interaction.guild) return;
+
+  await pluginManager.executePluginCommand(
+    interaction.guild.id,
+    interaction.commandName,
+    interaction
+  );
 });
 
 // Error handling

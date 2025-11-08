@@ -1,4 +1,4 @@
-import { Client, ClientEvents, Collection } from 'discord.js';
+import { Client, ClientEvents, Collection, ChatInputCommandInteraction } from 'discord.js';
 import {
   Plugin,
   PluginMetadata,
@@ -9,6 +9,7 @@ import {
 } from '@discord-bot-manager/shared';
 import { ApiClient } from '../api/ApiClient';
 import { createPluginStorage } from './PluginStorage';
+import { CommandManager } from './CommandManager';
 import path from 'path';
 import fs from 'fs';
 import axios from 'axios';
@@ -22,11 +23,14 @@ export class PluginManager {
   private guildConfigs = new Map<string, Map<string, any>>(); // guildId -> pluginId -> config
   private guildEnabledPlugins = new Map<string, Set<string>>(); // guildId -> Set<pluginId>
   private pluginAPIs = new Map<string, Record<string, any>>(); // pluginId -> API object
+  private commandManager: CommandManager;
 
   constructor(
     private client: Client,
-    private apiClient: ApiClient
+    private apiClient: ApiClient,
+    commandManager: CommandManager
   ) {
+    this.commandManager = commandManager;
     this.setupApiListeners();
   }
 
@@ -101,7 +105,12 @@ export class PluginManager {
   /**
    * Enable a plugin for a specific guild
    */
-  async enablePluginForGuild(guildId: string, pluginId: string, config: any): Promise<void> {
+  async enablePluginForGuild(
+    guildId: string,
+    pluginId: string,
+    config: any,
+    skipCommandRegistration = false
+  ): Promise<void> {
     const plugin = this.plugins.get(pluginId);
     if (!plugin) {
       throw new Error(`Plugin ${pluginId} not found`);
@@ -135,6 +144,19 @@ export class PluginManager {
       this.pluginAPIs.set(pluginId, plugin.api);
     }
 
+    // Register slash commands if plugin defines any (skip during bulk sync)
+    if (!skipCommandRegistration && plugin.commands && plugin.commands.length > 0) {
+      try {
+        await this.commandManager.registerCommands(guildId, pluginId, plugin.commands);
+      } catch (error: any) {
+        // Rollback: remove from enabled plugins
+        this.guildEnabledPlugins.get(guildId)?.delete(pluginId);
+        this.guildConfigs.get(guildId)?.delete(pluginId);
+        this.pluginAPIs.delete(pluginId);
+        throw new Error(`Failed to register commands: ${error.message}`);
+      }
+    }
+
     // Call onLoad hook with PluginContext
     if (plugin.onLoad) {
       const context = this.createPluginContext(guildId, pluginId);
@@ -162,6 +184,15 @@ export class PluginManager {
       throw new Error(
         `Cannot disable ${plugin.metadata.name}: required by ${dependentNames}`
       );
+    }
+
+    // Unregister slash commands if plugin has any
+    if (plugin.commands && plugin.commands.length > 0) {
+      try {
+        await this.commandManager.unregisterCommands(guildId, pluginId);
+      } catch (error: any) {
+        console.error(`Failed to unregister commands for ${pluginId}:`, error.message);
+      }
     }
 
     // Call onUnload hook with PluginContext before disabling
@@ -232,6 +263,92 @@ export class PluginManager {
   }
 
   /**
+   * Execute a slash command interaction
+   */
+  async executePluginCommand(
+    guildId: string,
+    commandName: string,
+    interaction: ChatInputCommandInteraction
+  ): Promise<void> {
+    // Find which plugin owns this command
+    const pluginId = this.commandManager.getCommandOwner(guildId, commandName);
+
+    if (!pluginId) {
+      await interaction.reply({
+        content: '❌ This command is not registered. Try re-enabling the plugin.',
+        ephemeral: true,
+      });
+      return;
+    }
+
+    // Check if plugin is still enabled
+    if (!this.isPluginEnabled(guildId, pluginId)) {
+      await interaction.reply({
+        content: '❌ This plugin is not enabled for this server.',
+        ephemeral: true,
+      });
+      return;
+    }
+
+    // Get the plugin and find the command handler
+    const plugin = this.plugins.get(pluginId);
+    if (!plugin || !plugin.commands) {
+      await interaction.reply({
+        content: '❌ Plugin not found or has no commands.',
+        ephemeral: true,
+      });
+      return;
+    }
+
+    const command = plugin.commands.find(cmd => cmd.name === commandName);
+    if (!command) {
+      await interaction.reply({
+        content: '❌ Command handler not found.',
+        ephemeral: true,
+      });
+      return;
+    }
+
+    // Create plugin context
+    const context = this.createPluginContext(guildId, pluginId);
+
+    // Check permissions if the command has permission requirements
+    if ((command as any).permissions) {
+      const permissionsAPI = this.pluginAPIs.get('permissions');
+      if (permissionsAPI && interaction.member) {
+        const requiredLevel = (command as any).permissions.level;
+        const member = interaction.member as any;
+
+        const hasPermission = permissionsAPI.hasPermission(member, requiredLevel, context);
+
+        if (!hasPermission) {
+          await interaction.reply({
+            content: '❌ You do not have permission to use this command.',
+            ephemeral: true,
+          });
+          return;
+        }
+      }
+    }
+
+    // Execute the command
+    try {
+      await command.execute(interaction, context);
+    } catch (error: any) {
+      console.error(`Error executing command ${commandName} for plugin ${pluginId}:`, error.message);
+
+      // Try to respond with error
+      const errorMessage = '❌ An error occurred while executing this command.';
+
+      if (interaction.deferred) {
+        await interaction.editReply(errorMessage);
+      } else if (!interaction.replied) {
+        await interaction.reply({ content: errorMessage, ephemeral: true });
+      }
+    }
+  }
+
+  /**
    * Get plugin configuration for a guild
    */
   getPluginConfig(guildId: string, pluginId: string): any {
@@ -253,6 +370,45 @@ export class PluginManager {
   }
 
   /**
+   * Sort plugins by dependencies (dependencies first)
+   */
+  private sortPluginsByDependencies(configs: Array<{ pluginId: string; config: any }>): Array<{ pluginId: string; config: any }> {
+    const sorted: Array<{ pluginId: string; config: any }> = [];
+    const visited = new Set<string>();
+    const visiting = new Set<string>();
+
+    const visit = (pluginId: string, config: any) => {
+      if (visited.has(pluginId)) return;
+      if (visiting.has(pluginId)) {
+        console.warn(`⚠️  Circular dependency detected for plugin ${pluginId}`);
+        return;
+      }
+
+      visiting.add(pluginId);
+
+      const plugin = this.plugins.get(pluginId);
+      if (plugin?.metadata.dependencies?.required) {
+        for (const depId of plugin.metadata.dependencies.required) {
+          const depConfig = configs.find(c => c.pluginId === depId);
+          if (depConfig) {
+            visit(depConfig.pluginId, depConfig.config);
+          }
+        }
+      }
+
+      visiting.delete(pluginId);
+      visited.add(pluginId);
+      sorted.push({ pluginId, config });
+    };
+
+    for (const { pluginId, config } of configs) {
+      visit(pluginId, config);
+    }
+
+    return sorted;
+  }
+
+  /**
    * Fetch and enable all plugins that are enabled for guilds
    * Called during bot startup to restore plugin states
    */
@@ -270,15 +426,44 @@ export class PluginManager {
           }
         );
 
-        const configs = response.data;
+        const configs = response.data
+          .filter((c: any) => c.enabled)
+          .map((c: any) => ({
+            pluginId: c.pluginId,
+            config: JSON.parse(c.config),
+          }));
 
-        for (const config of configs) {
-          if (config.enabled) {
+        // Sort plugins by dependencies (dependencies first)
+        const sortedConfigs = this.sortPluginsByDependencies(configs);
+
+        // Enable plugins in dependency order, skipping command registration
+        for (const { pluginId, config } of sortedConfigs) {
+          try {
+            await this.enablePluginForGuild(guildId, pluginId, config, true);
+          } catch (error: any) {
+            console.error(`Failed to enable ${pluginId} for guild ${guildId}:`, error.message);
+          }
+        }
+
+        // Sync all commands for this guild in one bulk operation
+        const enabledPlugins = this.guildEnabledPlugins.get(guildId);
+        if (enabledPlugins && enabledPlugins.size > 0) {
+          const pluginCommands = Array.from(enabledPlugins)
+            .map(pluginId => {
+              const plugin = this.plugins.get(pluginId);
+              return {
+                pluginId,
+                commands: plugin?.commands || [],
+              };
+            })
+            .filter(p => p.commands.length > 0);
+
+          if (pluginCommands.length > 0) {
             try {
-              const parsedConfig = JSON.parse(config.config);
-              await this.enablePluginForGuild(guildId, config.pluginId, parsedConfig);
+              await this.commandManager.syncCommands(guildId, pluginCommands);
+              console.log(`✅ Synced ${pluginCommands.reduce((sum, p) => sum + p.commands.length, 0)} commands for guild ${guildId}`);
             } catch (error: any) {
-              console.error(`Failed to enable ${config.pluginId} for guild ${guildId}:`, error.message);
+              console.error(`Failed to sync commands for guild ${guildId}:`, error.message);
             }
           }
         }

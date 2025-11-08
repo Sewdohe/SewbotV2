@@ -95,12 +95,26 @@ export interface PluginContext {
 }
 
 /**
+ * Permission levels for command access control
+ */
+export enum PermissionLevel {
+  USER = 0,
+  MODERATOR = 1,
+  ADMIN = 2,
+  OWNER = 3,
+}
+
+/**
  * A command that can be registered by a plugin
  */
 export interface PluginCommand {
   name: string;
   description: string;
   options?: CommandOption[];
+  /** Optional permission level required to use this command */
+  permissions?: {
+    level: PermissionLevel;
+  };
   execute: (interaction: CommandInteraction, context: PluginContext) => Promise<void>;
 }
 

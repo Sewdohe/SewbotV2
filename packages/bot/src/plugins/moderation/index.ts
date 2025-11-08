@@ -1,5 +1,5 @@
-import { Plugin, z, PluginContext, PluginStorageSchema } from '@discord-bot-manager/shared';
-import { Message, EmbedBuilder, GuildMember, TextChannel } from 'discord.js';
+import { Plugin, z, PluginContext, PluginStorageSchema, PermissionLevel } from '@discord-bot-manager/shared';
+import { Message, EmbedBuilder, GuildMember, TextChannel, ChatInputCommandInteraction, ApplicationCommandOptionType } from 'discord.js';
 
 /**
  * Configuration schema for the moderation plugin
@@ -70,8 +70,8 @@ const moderationStorageSchema: PluginStorageSchema = {
 /**
  * Log a moderation action to the configured channel
  */
-async function logAction(
-  message: Message,
+async function logActionFromInteraction(
+  interaction: ChatInputCommandInteraction,
   config: ModerationConfig,
   action: string,
   target: GuildMember,
@@ -79,7 +79,7 @@ async function logAction(
 ): Promise<void> {
   if (!config.logChannelId) return;
 
-  const channel = message.guild?.channels.cache.get(config.logChannelId);
+  const channel = interaction.guild?.channels.cache.get(config.logChannelId);
   if (!channel || !channel.isTextBased()) return;
 
   const embed = new EmbedBuilder()
@@ -87,7 +87,7 @@ async function logAction(
     .setTitle(`Moderation Action: ${action.toUpperCase()}`)
     .addFields(
       { name: 'User', value: `${target.user.tag} (${target.id})`, inline: true },
-      { name: 'Moderator', value: message.author.tag, inline: true },
+      { name: 'Moderator', value: interaction.user.tag, inline: true },
       { name: 'Reason', value: reason || 'No reason provided' }
     )
     .setTimestamp();
@@ -121,51 +121,225 @@ const moderationPlugin: Plugin = {
 
   storage: moderationStorageSchema,
 
-  events: [
+  commands: [
     {
-      event: 'messageCreate',
-      execute: async (context: PluginContext, message: Message) => {
-        if (message.author.bot || !message.guild || !message.content.startsWith('!')) return;
-
+      name: 'warn',
+      description: 'Warn a user',
+      options: [
+        {
+          name: 'user',
+          description: 'The user to warn',
+          type: ApplicationCommandOptionType.User,
+          required: true,
+        },
+        {
+          name: 'reason',
+          description: 'Reason for the warning',
+          type: ApplicationCommandOptionType.String,
+          required: false,
+        },
+      ],
+      permissions: {
+        level: PermissionLevel.MODERATOR,
+      },
+      execute: async (interaction: ChatInputCommandInteraction, context: PluginContext) => {
         const config = context.config as ModerationConfig;
         const storage = context.storage;
+        const guildId = interaction.guild!.id;
 
-        const args = message.content.slice(1).trim().split(/\s+/);
-        const command = args.shift()?.toLowerCase();
+        const targetUser = interaction.options.getUser('user', true);
+        const target = await interaction.guild!.members.fetch(targetUser.id);
+        const reason = interaction.options.getString('reason') || 'No reason provided';
 
-        // Get permissions API
-        const permissionsAPI = context.plugins.requireAPI<any>('permissions');
-        const PermissionLevel = permissionsAPI.PermissionLevel;
+        // Store warning
+        const warnId = generateId();
 
-        // Get command executor as GuildMember
-        const executor = message.member;
-        if (!executor) return;
-
-        try {
-          switch (command) {
-            case 'warn':
-              await handleWarn(context, permissionsAPI, message, executor, config, storage, args, PermissionLevel);
-              break;
-
-            case 'warnings':
-              await handleWarnings(context, permissionsAPI, message, executor, storage, args, PermissionLevel);
-              break;
-
-            case 'kick':
-              await handleKick(context, permissionsAPI, message, executor, config, args, PermissionLevel);
-              break;
-
-            case 'ban':
-              await handleBan(context, permissionsAPI, message, executor, config, args, PermissionLevel);
-              break;
+        await storage.warnings.set(
+          { guildId, userId: target.id, warnId },
+          {
+            reason,
+            moderatorId: interaction.user.id,
+            timestamp: Date.now(),
           }
-        } catch (error: any) {
-          console.error(`Moderation command error (${command}):`, error.message);
-          await message.reply(`❌ An error occurred: ${error.message}`);
+        );
+
+        // Log action
+        await storage.actions.set(
+          { guildId, actionId: generateId() },
+          {
+            userId: target.id,
+            moderatorId: interaction.user.id,
+            actionType: 'warn',
+            reason,
+            timestamp: Date.now(),
+          }
+        );
+
+        // Count warnings
+        const allWarnings = await storage.warnings.findMany({ where: { guildId, userId: target.id } });
+        const warnCount = allWarnings.length;
+
+        await interaction.reply(
+          `⚠️ Warned ${target.user.tag}. Reason: ${reason}\n` +
+            `This is warning ${warnCount}/${config.warnThreshold}.`
+        );
+
+        await logActionFromInteraction(interaction, config, 'warn', target, reason);
+
+        // Check threshold
+        if (warnCount >= config.warnThreshold && config.autoActionType !== 'none') {
+          if (config.autoActionType === 'kick') {
+            await target.kick(`Reached warning threshold (${warnCount} warnings)`);
+            await interaction.followUp(`🦶 ${target.user.tag} has been kicked for reaching the warning threshold.`);
+          } else if (config.autoActionType === 'ban') {
+            await target.ban({ reason: `Reached warning threshold (${warnCount} warnings)` });
+            await interaction.followUp(`🔨 ${target.user.tag} has been banned for reaching the warning threshold.`);
+          }
         }
       },
     },
+    {
+      name: 'warnings',
+      description: 'View warnings for a user',
+      options: [
+        {
+          name: 'user',
+          description: 'The user to check (defaults to yourself)',
+          type: ApplicationCommandOptionType.User,
+          required: false,
+        },
+      ],
+      permissions: {
+        level: PermissionLevel.MODERATOR,
+      },
+      execute: async (interaction: ChatInputCommandInteraction, context: PluginContext) => {
+        const storage = context.storage;
+        const guildId = interaction.guild!.id;
+
+        const targetUser = interaction.options.getUser('user') || interaction.user;
+        const target = await interaction.guild!.members.fetch(targetUser.id);
+
+        const warnings = await storage.warnings.findMany({ where: { guildId, userId: target.id } });
+
+        if (warnings.length === 0) {
+          await interaction.reply(`📋 ${target.user.tag} has no warnings.`);
+          return;
+        }
+
+        const embed = new EmbedBuilder()
+          .setColor(0xffa500)
+          .setTitle(`⚠️ Warnings for ${target.user.tag}`)
+          .setDescription(`Total warnings: ${warnings.length}`)
+          .setTimestamp();
+
+        for (const warning of warnings.slice(0, 10)) {
+          const mod = await interaction.guild!.members.fetch(warning.moderatorId);
+          embed.addFields({
+            name: `Warning from ${mod?.user.tag || 'Unknown'}`,
+            value: `Reason: ${warning.reason}\n<t:${Math.floor(warning.timestamp / 1000)}:R>`,
+          });
+        }
+
+        await interaction.reply({ embeds: [embed] });
+      },
+    },
+    {
+      name: 'kick',
+      description: 'Kick a user from the server',
+      options: [
+        {
+          name: 'user',
+          description: 'The user to kick',
+          type: ApplicationCommandOptionType.User,
+          required: true,
+        },
+        {
+          name: 'reason',
+          description: 'Reason for the kick',
+          type: ApplicationCommandOptionType.String,
+          required: false,
+        },
+      ],
+      permissions: {
+        level: PermissionLevel.MODERATOR,
+      },
+      execute: async (interaction: ChatInputCommandInteraction, context: PluginContext) => {
+        const config = context.config as ModerationConfig;
+        const storage = context.storage;
+        const guildId = interaction.guild!.id;
+
+        const targetUser = interaction.options.getUser('user', true);
+        const target = await interaction.guild!.members.fetch(targetUser.id);
+        const reason = interaction.options.getString('reason') || 'No reason provided';
+
+        await target.kick(reason);
+        await interaction.reply(`🦶 Kicked ${target.user.tag}. Reason: ${reason}`);
+
+        await logActionFromInteraction(interaction, config, 'kick', target, reason);
+
+        // Log action
+        await storage.actions.set(
+          { guildId, actionId: generateId() },
+          {
+            userId: target.id,
+            moderatorId: interaction.user.id,
+            actionType: 'kick',
+            reason,
+            timestamp: Date.now(),
+          }
+        );
+      },
+    },
+    {
+      name: 'ban',
+      description: 'Ban a user from the server',
+      options: [
+        {
+          name: 'user',
+          description: 'The user to ban',
+          type: ApplicationCommandOptionType.User,
+          required: true,
+        },
+        {
+          name: 'reason',
+          description: 'Reason for the ban',
+          type: ApplicationCommandOptionType.String,
+          required: false,
+        },
+      ],
+      permissions: {
+        level: PermissionLevel.ADMIN,
+      },
+      execute: async (interaction: ChatInputCommandInteraction, context: PluginContext) => {
+        const config = context.config as ModerationConfig;
+        const storage = context.storage;
+        const guildId = interaction.guild!.id;
+
+        const targetUser = interaction.options.getUser('user', true);
+        const target = await interaction.guild!.members.fetch(targetUser.id);
+        const reason = interaction.options.getString('reason') || 'No reason provided';
+
+        await target.ban({ reason });
+        await interaction.reply(`🔨 Banned ${target.user.tag}. Reason: ${reason}`);
+
+        await logActionFromInteraction(interaction, config, 'ban', target, reason);
+
+        // Log action
+        await storage.actions.set(
+          { guildId, actionId: generateId() },
+          {
+            userId: target.id,
+            moderatorId: interaction.user.id,
+            actionType: 'ban',
+            reason,
+            timestamp: Date.now(),
+          }
+        );
+      },
+    },
   ],
+
+  events: [],
 
   onLoad: async (context: PluginContext) => {
     console.log('✅ Moderation plugin loaded');
@@ -175,223 +349,5 @@ const moderationPlugin: Plugin = {
     console.log('❌ Moderation plugin unloaded');
   },
 };
-
-/**
- * Command: !warn @user [reason]
- */
-async function handleWarn(
-  context: PluginContext,
-  permissionsAPI: any,
-  message: Message,
-  executor: GuildMember,
-  config: ModerationConfig,
-  storage: any,
-  args: string[],
-  PermissionLevel: any
-): Promise<void> {
-  // Check permissions
-  if (!permissionsAPI.hasPermission(executor, PermissionLevel.MODERATOR, context)) {
-    await message.reply('❌ You need moderator permissions to use this command.');
-    return;
-  }
-
-  const target = message.mentions.members?.first();
-  if (!target) {
-    await message.reply('❌ Please mention a user to warn. Usage: `!warn @user [reason]`');
-    return;
-  }
-
-  const reason = args.slice(1).join(' ') || 'No reason provided';
-
-  // Store warning
-  const warnId = generateId();
-  const guildId = message.guild!.id;
-
-  await storage.warnings.set(
-    { guildId, userId: target.id, warnId },
-    {
-      reason,
-      moderatorId: executor.id,
-      timestamp: Date.now(),
-    }
-  );
-
-  // Log action
-  await storage.actions.set(
-    { guildId, actionId: generateId() },
-    {
-      userId: target.id,
-      moderatorId: executor.id,
-      actionType: 'warn',
-      reason,
-      timestamp: Date.now(),
-    }
-  );
-
-  // Count warnings
-  const allWarnings = await storage.warnings.findMany({ where: { guildId, userId: target.id } });
-  const warnCount = allWarnings.length;
-
-  await message.reply(
-    `⚠️ Warned ${target.user.tag}. Reason: ${reason}\n` +
-      `This is warning ${warnCount}/${config.warnThreshold}.`
-  );
-
-  await logAction(message, config, 'warn', target, reason);
-
-  // Check threshold
-  if (warnCount >= config.warnThreshold && config.autoActionType !== 'none') {
-    if (config.autoActionType === 'kick') {
-      await target.kick(`Reached warning threshold (${warnCount} warnings)`);
-      if (message.channel.isSendable()) {
-        await message.channel.send(`🦶 ${target.user.tag} has been kicked for reaching the warning threshold.`);
-      }
-    } else if (config.autoActionType === 'ban') {
-      await target.ban({ reason: `Reached warning threshold (${warnCount} warnings)` });
-      if (message.channel.isSendable()) {
-        await message.channel.send(`🔨 ${target.user.tag} has been banned for reaching the warning threshold.`);
-      }
-    }
-  }
-}
-
-/**
- * Command: !warnings [@user]
- */
-async function handleWarnings(
-  context: PluginContext,
-  permissionsAPI: any,
-  message: Message,
-  executor: GuildMember,
-  storage: any,
-  args: string[],
-  PermissionLevel: any
-): Promise<void> {
-  // Check permissions
-  if (!permissionsAPI.hasPermission(executor, PermissionLevel.MODERATOR, context)) {
-    await message.reply('❌ You need moderator permissions to use this command.');
-    return;
-  }
-
-  const target = message.mentions.members?.first() || executor;
-  const guildId = message.guild!.id;
-
-  const warnings = await storage.warnings.findMany({ where: { guildId, userId: target.id } });
-
-  if (warnings.length === 0) {
-    await message.reply(`📋 ${target.user.tag} has no warnings.`);
-    return;
-  }
-
-  const embed = new EmbedBuilder()
-    .setColor(0xffa500)
-    .setTitle(`⚠️ Warnings for ${target.user.tag}`)
-    .setDescription(`Total warnings: ${warnings.length}`)
-    .setTimestamp();
-
-  for (const warning of warnings.slice(0, 10)) {
-    const mod = await message.guild!.members.fetch(warning.moderatorId);
-    embed.addFields({
-      name: `Warning from ${mod?.user.tag || 'Unknown'}`,
-      value: `Reason: ${warning.reason}\n<t:${Math.floor(warning.timestamp / 1000)}:R>`,
-    });
-  }
-
-  await message.reply({ embeds: [embed] });
-}
-
-/**
- * Command: !kick @user [reason]
- */
-async function handleKick(
-  context: PluginContext,
-  permissionsAPI: any,
-  message: Message,
-  executor: GuildMember,
-  config: ModerationConfig,
-  args: string[],
-  PermissionLevel: any
-): Promise<void> {
-  // Check permissions
-  if (!permissionsAPI.hasPermission(executor, PermissionLevel.MODERATOR, context)) {
-    await message.reply('❌ You need moderator permissions to use this command.');
-    return;
-  }
-
-  const target = message.mentions.members?.first();
-  if (!target) {
-    await message.reply('❌ Please mention a user to kick. Usage: `!kick @user [reason]`');
-    return;
-  }
-
-  const reason = args.slice(1).join(' ') || 'No reason provided';
-
-  await target.kick(reason);
-  await message.reply(`🦶 Kicked ${target.user.tag}. Reason: ${reason}`);
-
-  await logAction(message, config, 'kick', target, reason);
-
-  // Log action
-  const guildId = message.guild!.id;
-  const storage = context.storage;
-
-  await storage.actions.set(
-    { guildId, actionId: generateId() },
-    {
-      userId: target.id,
-      moderatorId: executor.id,
-      actionType: 'kick',
-      reason,
-      timestamp: Date.now(),
-    }
-  );
-}
-
-/**
- * Command: !ban @user [reason]
- */
-async function handleBan(
-  context: PluginContext,
-  permissionsAPI: any,
-  message: Message,
-  executor: GuildMember,
-  config: ModerationConfig,
-  args: string[],
-  PermissionLevel: any
-): Promise<void> {
-  // Check permissions
-  if (!permissionsAPI.hasPermission(executor, PermissionLevel.ADMIN, context)) {
-    await message.reply('❌ You need admin permissions to use this command.');
-    return;
-  }
-
-  const target = message.mentions.members?.first();
-  if (!target) {
-    await message.reply('❌ Please mention a user to ban. Usage: `!ban @user [reason]`');
-    return;
-  }
-
-  const reason = args.slice(1).join(' ') || 'No reason provided';
-
-  await target.ban({ reason });
-  await message.reply(`🔨 Banned ${target.user.tag}. Reason: ${reason}`);
-
-  await logAction(message, config, 'ban', target, reason);
-
-  // Log action
-  const guildId = message.guild!.id;
-  const storage = context.storage;
-
-  await storage.actions.set(
-    { guildId, actionId: generateId() },
-    {
-      userId: target.id,
-      moderatorId: executor.id,
-      actionType: 'ban',
-      reason,
-      timestamp: Date.now(),
-    }
-  );
-}
 
 export default moderationPlugin;
