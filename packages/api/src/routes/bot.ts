@@ -175,6 +175,7 @@ router.post('/plugins/register', async (req, res) => {
               version: pluginData.version,
               author: pluginData.author,
               configSchema: pluginData.configSchema,
+              dependencies: pluginData.dependencies,
             },
           });
 
@@ -192,6 +193,7 @@ router.post('/plugins/register', async (req, res) => {
               version: pluginData.version,
               author: pluginData.author,
               configSchema: pluginData.configSchema,
+              dependencies: pluginData.dependencies,
             },
           });
 

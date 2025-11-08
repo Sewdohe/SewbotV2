@@ -12,6 +12,10 @@ interface Plugin {
   version: string;
   author: string;
   enabled: boolean;
+  dependencies?: {
+    required?: string[];
+    optional?: string[];
+  };
 }
 
 export default function GuildPluginsPage() {
@@ -48,8 +52,21 @@ export default function GuildPluginsPage() {
         window.location.href = `/dashboard/${guildId}/plugins/${pluginId}`;
       }
     } catch (err: any) {
-      alert(`Failed to ${currentlyEnabled ? 'disable' : 'enable'} plugin: ${err.message}`);
+      // Show better error messages for dependency issues
+      const errorData = err.response?.data;
+      const errorMessage = errorData?.error || err.message;
+
+      alert(`Failed to ${currentlyEnabled ? 'disable' : 'enable'} plugin:\n\n${errorMessage}`);
+
+      // Reload plugins to ensure UI is in sync
+      await loadPlugins();
     }
+  }
+
+  // Helper to get plugin name by ID
+  function getPluginName(pluginId: string): string {
+    const plugin = plugins.find(p => p.id === pluginId);
+    return plugin?.name || pluginId;
   }
 
   if (loading) {
@@ -97,6 +114,25 @@ export default function GuildPluginsPage() {
                   </div>
                   <p className="text-gray-300 mb-2">{plugin.description}</p>
                   <p className="text-sm text-gray-400">by {plugin.author}</p>
+
+                  {/* Show dependencies if any */}
+                  {(plugin.dependencies?.required && plugin.dependencies.required.length > 0) && (
+                    <div className="mt-3 text-sm">
+                      <span className="text-gray-400">Required plugins: </span>
+                      <span className="text-discord-blurple">
+                        {plugin.dependencies.required.map(getPluginName).join(', ')}
+                      </span>
+                    </div>
+                  )}
+
+                  {(plugin.dependencies?.optional && plugin.dependencies.optional.length > 0) && (
+                    <div className="mt-2 text-sm">
+                      <span className="text-gray-400">Optional plugins: </span>
+                      <span className="text-gray-500">
+                        {plugin.dependencies.optional.map(getPluginName).join(', ')}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex gap-2 ml-4">

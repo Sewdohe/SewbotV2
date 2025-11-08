@@ -55,6 +55,7 @@ router.get('/:guildId', async (req, res) => {
     // Merge plugin info with guild config
     const pluginsWithConfig = plugins.map((plugin) => {
       const guildConfig = configMap.get(plugin.id);
+      const dependencies = JSON.parse(plugin.dependencies || '{}');
 
       return {
         id: plugin.id,
@@ -64,6 +65,7 @@ router.get('/:guildId', async (req, res) => {
         author: plugin.author,
         enabled: guildConfig?.enabled || false,
         config: guildConfig ? JSON.parse(guildConfig.config) : {},
+        dependencies,
       };
     });
 
@@ -191,6 +193,45 @@ router.post('/:guildId/:pluginId/enable', async (req, res) => {
       return res.status(404).json({ error: 'Plugin not found' });
     }
 
+    // Check dependencies
+    const dependencies = JSON.parse(plugin.dependencies || '{}');
+    const requiredDeps = dependencies.required || [];
+
+    if (requiredDeps.length > 0) {
+      // Get all enabled plugins for this guild
+      const enabledConfigs = await prisma.guildPluginConfig.findMany({
+        where: {
+          guildId,
+          enabled: true,
+        },
+      });
+
+      const enabledPluginIds = new Set(enabledConfigs.map((c) => c.pluginId));
+
+      // Check if all required dependencies are enabled
+      const missingDeps = requiredDeps.filter((depId: string) => !enabledPluginIds.has(depId));
+
+      if (missingDeps.length > 0) {
+        // Fetch plugin names for better error message
+        const missingPlugins = await prisma.plugin.findMany({
+          where: {
+            id: { in: missingDeps },
+          },
+          select: {
+            id: true,
+            name: true,
+          },
+        });
+
+        const pluginNames = missingPlugins.map((p) => p.name).join(', ');
+
+        return res.status(400).json({
+          error: `Cannot enable ${plugin.name}: missing required plugins: ${pluginNames}`,
+          missingDependencies: missingDeps,
+        });
+      }
+    }
+
     // Parse schema and extract default values
     const schema = JSON.parse(plugin.configSchema);
     const defaultConfig: Record<string, any> = {};
@@ -243,6 +284,44 @@ router.post('/:guildId/:pluginId/disable', async (req, res) => {
   const { guildId, pluginId } = req.params;
 
   try {
+    const plugin = await prisma.plugin.findUnique({
+      where: { id: pluginId },
+    });
+
+    if (!plugin) {
+      return res.status(404).json({ error: 'Plugin not found' });
+    }
+
+    // Check if any enabled plugins depend on this one
+    const enabledConfigs = await prisma.guildPluginConfig.findMany({
+      where: {
+        guildId,
+        enabled: true,
+      },
+      include: {
+        plugin: true,
+      },
+    });
+
+    const dependents: string[] = [];
+
+    for (const config of enabledConfigs) {
+      const deps = JSON.parse(config.plugin.dependencies || '{}');
+      const requiredDeps = deps.required || [];
+
+      if (requiredDeps.includes(pluginId)) {
+        dependents.push(config.plugin.name);
+      }
+    }
+
+    if (dependents.length > 0) {
+      const dependentNames = dependents.join(', ');
+      return res.status(400).json({
+        error: `Cannot disable ${plugin.name}: required by ${dependentNames}`,
+        dependents,
+      });
+    }
+
     await prisma.guildPluginConfig.update({
       where: {
         guildId_pluginId: { guildId, pluginId },

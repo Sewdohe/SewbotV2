@@ -1,5 +1,12 @@
 import { Client, ClientEvents, Collection } from 'discord.js';
-import { Plugin, PluginMetadata, parsePluginForRegistration, PluginStorage } from '@discord-bot-manager/shared';
+import {
+  Plugin,
+  PluginMetadata,
+  parsePluginForRegistration,
+  PluginStorage,
+  PluginContext,
+  PluginRegistry,
+} from '@discord-bot-manager/shared';
 import { ApiClient } from '../api/ApiClient';
 import { createPluginStorage } from './PluginStorage';
 import path from 'path';
@@ -14,6 +21,7 @@ export class PluginManager {
   private pluginStorages = new Map<string, PluginStorage>(); // pluginId -> storage API
   private guildConfigs = new Map<string, Map<string, any>>(); // guildId -> pluginId -> config
   private guildEnabledPlugins = new Map<string, Set<string>>(); // guildId -> Set<pluginId>
+  private pluginAPIs = new Map<string, Record<string, any>>(); // pluginId -> API object
 
   constructor(
     private client: Client,
@@ -99,6 +107,17 @@ export class PluginManager {
       throw new Error(`Plugin ${pluginId} not found`);
     }
 
+    // Validate dependencies
+    const depCheck = this.validateDependencies(guildId, pluginId);
+    if (!depCheck.satisfied) {
+      const pluginNames = depCheck.missing
+        .map((id) => this.plugins.get(id)?.metadata.name || id)
+        .join(', ');
+      throw new Error(
+        `Cannot enable ${plugin.metadata.name}: missing required plugins: ${pluginNames}`
+      );
+    }
+
     // Store config
     if (!this.guildConfigs.has(guildId)) {
       this.guildConfigs.set(guildId, new Map());
@@ -111,10 +130,15 @@ export class PluginManager {
     }
     this.guildEnabledPlugins.get(guildId)!.add(pluginId);
 
-    // Call onLoad hook with storage
+    // Register plugin API if it exports one
+    if (plugin.api) {
+      this.pluginAPIs.set(pluginId, plugin.api);
+    }
+
+    // Call onLoad hook with PluginContext
     if (plugin.onLoad) {
-      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
-      await plugin.onLoad(config, storage);
+      const context = this.createPluginContext(guildId, pluginId);
+      await plugin.onLoad(context);
     }
 
     console.log(`✅ Enabled plugin ${pluginId} for guild ${guildId}`);
@@ -129,14 +153,25 @@ export class PluginManager {
       throw new Error(`Plugin ${pluginId} not found`);
     }
 
+    // Check for dependent plugins
+    const dependents = this.findDependents(guildId, pluginId);
+    if (dependents.length > 0) {
+      const dependentNames = dependents
+        .map((id) => this.plugins.get(id)?.metadata.name || id)
+        .join(', ');
+      throw new Error(
+        `Cannot disable ${plugin.metadata.name}: required by ${dependentNames}`
+      );
+    }
+
+    // Call onUnload hook with PluginContext before disabling
+    if (plugin.onUnload) {
+      const context = this.createPluginContext(guildId, pluginId);
+      await plugin.onUnload(context);
+    }
+
     // Remove from enabled set
     this.guildEnabledPlugins.get(guildId)?.delete(pluginId);
-
-    // Call onUnload hook with storage
-    if (plugin.onUnload) {
-      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
-      await plugin.onUnload(storage);
-    }
 
     console.log(`❌ Disabled plugin ${pluginId} for guild ${guildId}`);
   }
@@ -156,10 +191,10 @@ export class PluginManager {
     }
     this.guildConfigs.get(guildId)!.set(pluginId, newConfig);
 
-    // Call onConfigUpdate hook if enabled, with storage
+    // Call onConfigUpdate hook if enabled, with PluginContext
     if (this.isPluginEnabled(guildId, pluginId) && plugin.onConfigUpdate) {
-      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
-      await plugin.onConfigUpdate(newConfig, storage);
+      const context = this.createPluginContext(guildId, pluginId);
+      await plugin.onConfigUpdate(context);
     }
 
     console.log(`🔄 Updated config for plugin ${pluginId} in guild ${guildId}`);
@@ -168,7 +203,7 @@ export class PluginManager {
   /**
    * Execute plugin events for a guild
    */
-async executePluginEvents<K extends keyof ClientEvents>(
+  async executePluginEvents<K extends keyof ClientEvents>(
     guildId: string,
     eventName: K,
     ...args: ClientEvents[K]
@@ -180,18 +215,14 @@ async executePluginEvents<K extends keyof ClientEvents>(
       const plugin = this.plugins.get(pluginId);
       if (!plugin || !plugin.events) continue;
 
-      const config = this.getPluginConfig(guildId, pluginId);
-      const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
+      const context = this.createPluginContext(guildId, pluginId);
 
       for (const event of plugin.events) {
         if (event.event === eventName) {
           try {
-            // 3. USE A TYPE ASSERTION AS AN "ESCAPE HATCH"
-            // We know this is type-safe because event.event === eventName,
-            // so we tell TypeScript to skip the "too complex" check.
+            // Type assertion for event execution (TypeScript distributive type complexity workaround)
             const unsafeEvent = event as any;
-            await unsafeEvent.execute(config, storage, ...args);
-
+            await unsafeEvent.execute(context, ...args);
           } catch (error: any) {
             console.error(`Error executing ${eventName} for plugin ${pluginId}:`, error.message);
           }
@@ -320,6 +351,84 @@ async executePluginEvents<K extends keyof ClientEvents>(
         throw new Error(`Plugin metadata missing field: ${field}`);
       }
     }
+  }
+
+  /**
+   * Validate that all required dependencies are enabled for a guild
+   */
+  private validateDependencies(guildId: string, pluginId: string): { satisfied: boolean; missing: string[] } {
+    const plugin = this.plugins.get(pluginId);
+    if (!plugin?.metadata.dependencies?.required) {
+      return { satisfied: true, missing: [] };
+    }
+
+    const missing: string[] = [];
+    for (const depId of plugin.metadata.dependencies.required) {
+      if (!this.isPluginEnabled(guildId, depId)) {
+        missing.push(depId);
+      }
+    }
+
+    return {
+      satisfied: missing.length === 0,
+      missing,
+    };
+  }
+
+  /**
+   * Find all plugins that depend on a given plugin
+   */
+  private findDependents(guildId: string, pluginId: string): string[] {
+    const dependents: string[] = [];
+    const enabledPlugins = this.guildEnabledPlugins.get(guildId);
+    if (!enabledPlugins) return dependents;
+
+    for (const enabledPluginId of enabledPlugins) {
+      const plugin = this.plugins.get(enabledPluginId);
+      const requiredDeps = plugin?.metadata.dependencies?.required || [];
+
+      if (requiredDeps.includes(pluginId)) {
+        dependents.push(enabledPluginId);
+      }
+    }
+
+    return dependents;
+  }
+
+  /**
+   * Create a PluginContext for a specific guild and plugin
+   */
+  private createPluginContext(guildId: string, pluginId: string): PluginContext {
+    const config = this.getPluginConfig(guildId, pluginId);
+    const storage = this.pluginStorages.get(pluginId) || ({} as PluginStorage);
+
+    // Create plugin registry with access to other plugins
+    const plugins: PluginRegistry = {
+      isEnabled: (id: string) => this.isPluginEnabled(guildId, id),
+
+      getAPI: <T = any>(id: string): T | null => {
+        if (!this.isPluginEnabled(guildId, id)) {
+          return null;
+        }
+        const api = this.pluginAPIs.get(id);
+        return (api as T) || null;
+      },
+
+      requireAPI: <T = any>(id: string): T => {
+        const api = plugins.getAPI<T>(id);
+        if (!api) {
+          throw new Error(`Required plugin API '${id}' is not available`);
+        }
+        return api;
+      },
+    };
+
+    return {
+      guildId,
+      config,
+      storage,
+      plugins,
+    };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Plugin, z } from '@discord-bot-manager/shared';
+import { Plugin, z, PluginContext } from '@discord-bot-manager/shared';
 import { GuildMember, TextChannel, EmbedBuilder } from 'discord.js';
 
 /**
@@ -103,7 +103,9 @@ const welcomePlugin: Plugin = {
   events: [
     {
       event: 'guildMemberAdd',
-      execute: async (config: WelcomeConfig, storage, member: GuildMember) => {
+      execute: async (context: PluginContext, member: GuildMember) => {
+        const config = context.config as WelcomeConfig;
+
         // Check if plugin is enabled
         if (!config.enabled) return;
 
@@ -156,18 +158,19 @@ const welcomePlugin: Plugin = {
     },
   ],
 
-  onLoad: async (config: WelcomeConfig, storage) => {
+  onLoad: async (context: PluginContext) => {
+    const config = context.config as WelcomeConfig;
     console.log('✅ Welcome Message plugin loaded');
     if (!config.enabled) {
       console.log('  ℹ️  Plugin is disabled');
     }
   },
 
-  onUnload: async (storage) => {
+  onUnload: async (context: PluginContext) => {
     console.log('❌ Welcome Message plugin unloaded');
   },
 
-  onConfigUpdate: async (_newConfig: WelcomeConfig, storage) => {
+  onConfigUpdate: async (context: PluginContext) => {
     console.log('🔄 Welcome Message plugin config updated');
   },
 };

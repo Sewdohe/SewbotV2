@@ -11,6 +11,15 @@ export interface PluginMetadata {
   author: string;
   description: string;
   configSchema?: z.ZodObject<any>;
+  /**
+   * Plugin dependencies - other plugins that must be enabled
+   */
+  dependencies?: {
+    /** Required plugins that must be enabled before this plugin can be enabled */
+    required?: string[];
+    /** Optional plugins that enhance this plugin's functionality if available */
+    optional?: string[];
+  };
 }
 
 /**
@@ -48,13 +57,51 @@ export type PluginStorage<T extends PluginStorageSchema = any> = {
 };
 
 /**
+ * Plugin registry API for inter-plugin communication
+ */
+export interface PluginRegistry {
+  /**
+   * Check if a plugin is enabled for the current guild
+   */
+  isEnabled(pluginId: string): boolean;
+
+  /**
+   * Get a plugin's public API (returns null if not enabled or no API exported)
+   */
+  getAPI<T = any>(pluginId: string): T | null;
+
+  /**
+   * Get a plugin's public API (throws if not available)
+   */
+  requireAPI<T = any>(pluginId: string): T;
+}
+
+/**
+ * Plugin context provided to plugin lifecycle hooks and event handlers
+ * Contains config, storage, and access to other plugins
+ */
+export interface PluginContext {
+  /** Current guild ID */
+  guildId: string;
+
+  /** This plugin's configuration for the guild */
+  config: any;
+
+  /** This plugin's storage API */
+  storage: PluginStorage;
+
+  /** Plugin registry for inter-plugin communication */
+  plugins: PluginRegistry;
+}
+
+/**
  * A command that can be registered by a plugin
  */
 export interface PluginCommand {
   name: string;
   description: string;
   options?: CommandOption[];
-  execute: (interaction: CommandInteraction, config: any, storage: PluginStorage) => Promise<void>;
+  execute: (interaction: CommandInteraction, context: PluginContext) => Promise<void>;
 }
 
 /**
@@ -76,8 +123,8 @@ export interface CommandOption {
  * and creates a specific object type for it.
  *
  * The result is a union of all possible event handlers, like:
- * { event: 'guildMemberAdd', execute: (config, member) => ... } |
- * { event: 'messageCreate', execute: (config, message) => ... } |
+ * { event: 'guildMemberAdd', execute: (context, member) => ... } |
+ * { event: 'messageCreate', execute: (context, message) => ... } |
  * ...
  *
  * This ensures "type safety" between the 'event' string and
@@ -87,7 +134,7 @@ export type PluginEvent = {
   [K in keyof ClientEvents]: {
     event: K;
     once?: boolean;
-    execute: (config: any, storage: PluginStorage, ...args: ClientEvents[K]) => Promise<void>;
+    execute: (context: PluginContext, ...args: ClientEvents[K]) => Promise<void>;
   };
 }[keyof ClientEvents];
 
@@ -99,7 +146,19 @@ export interface Plugin {
   storage?: PluginStorageSchema;
   commands?: PluginCommand[];
   events?: PluginEvent[];
-  onLoad?: (config: any, storage: PluginStorage) => Promise<void>;
-  onUnload?: (storage: PluginStorage) => Promise<void>;
-  onConfigUpdate?: (newConfig: any, storage: PluginStorage) => Promise<void>;
+
+  /**
+   * Public API that other plugins can call
+   * Access via context.plugins.getAPI('plugin-id')
+   */
+  api?: Record<string, (...args: any[]) => any>;
+
+  /** Called when plugin is loaded/enabled for a guild */
+  onLoad?: (context: PluginContext) => Promise<void>;
+
+  /** Called when plugin is unloaded/disabled for a guild */
+  onUnload?: (context: PluginContext) => Promise<void>;
+
+  /** Called when plugin configuration is updated */
+  onConfigUpdate?: (context: PluginContext) => Promise<void>;
 }

@@ -1,4 +1,4 @@
-import { Plugin, z, PluginStorageSchema, PluginStorage } from '@discord-bot-manager/shared';
+import { Plugin, z, PluginStorageSchema, PluginStorage, PluginContext } from '@discord-bot-manager/shared';
 import { Message, EmbedBuilder } from 'discord.js';
 
 /**
@@ -224,7 +224,10 @@ const economyPlugin: Plugin = {
   events: [
     {
       event: 'messageCreate',
-      execute: async (config: EconomyConfig, storage, message: Message) => {
+      execute: async (context: PluginContext, message: Message) => {
+        const config = context.config as EconomyConfig;
+        const storage = context.storage as PluginStorage<typeof economyStorageSchema>;
+
         if (!config.enabled) return;
         if (message.author.bot) return;
         if (!message.guild) return;
@@ -300,22 +303,58 @@ const economyPlugin: Plugin = {
     },
   ],
 
-  onLoad: async (config: EconomyConfig, storage) => {
+  onLoad: async (context: PluginContext) => {
+    const config = context.config as EconomyConfig;
+    const storage = context.storage as PluginStorage<typeof economyStorageSchema>;
+
+    // Initialize API with storage bound via closure
+    economyPlugin.api = createEconomyAPI(storage);
+
     console.log('✅ Economy plugin loaded');
     if (!config.enabled) {
       console.log('  ℹ️  Plugin is disabled');
     }
   },
 
-  onUnload: async (storage) => {
+  onUnload: async (context: PluginContext) => {
     console.log('❌ Economy plugin unloaded');
   },
 
-  onConfigUpdate: async (newConfig: EconomyConfig, storage) => {
+  onConfigUpdate: async (context: PluginContext) => {
+    const config = context.config as EconomyConfig;
     console.log('🔄 Economy plugin config updated');
-    console.log(`   Currency: ${newConfig.currencyName}, Per message: ${newConfig.currencyPerMessage}`);
+    console.log(`   Currency: ${config.currencyName}, Per message: ${config.currencyPerMessage}`);
+  },
+
+  api: {
+    // Placeholder - will be replaced in onLoad with storage-bound functions
+    getBalance: async () => { throw new Error('Economy plugin not initialized'); },
+    addCurrency: async () => { throw new Error('Economy plugin not initialized'); },
   },
 };
+
+/**
+ * Create economy API with storage bound via closure
+ */
+function createEconomyAPI(storage: PluginStorage<typeof economyStorageSchema>) {
+  return {
+    /**
+     * Get a user's balance in a guild
+     */
+    getBalance: async (guildId: string, userId: string) => {
+      return await getBalance(storage, guildId, userId);
+    },
+
+    /**
+     * Add currency to a user's wallet
+     */
+    addCurrency: async (guildId: string, userId: string, amount: number) => {
+      const balance = await getBalance(storage, guildId, userId);
+      await updateBalance(storage, guildId, userId, { wallet: balance.wallet + amount });
+      await logTransaction(storage, guildId, userId, 'api-add', amount);
+    },
+  };
+}
 
 /**
  * Command: !balance / !bal

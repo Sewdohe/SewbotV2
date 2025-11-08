@@ -147,6 +147,7 @@ export interface PluginRegistrationData {
   version: string;
   author: string;
   configSchema: string; // JSON stringified ParsedConfigSchema
+  dependencies: string; // JSON stringified { required?: string[], optional?: string[] }
 }
 
 export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationData {
@@ -155,6 +156,9 @@ export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationDa
   // Parse the Zod schema into UI-friendly format
   const parsedSchema = parseZodSchema(metadata.configSchema as z.ZodObject<any>);
 
+  // Serialize dependencies
+  const dependencies = JSON.stringify(metadata.dependencies || {});
+
   return {
     id: metadata.id,
     name: metadata.name,
@@ -162,5 +166,6 @@ export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationDa
     version: metadata.version,
     author: metadata.author,
     configSchema: JSON.stringify(parsedSchema),
+    dependencies,
   };
 }

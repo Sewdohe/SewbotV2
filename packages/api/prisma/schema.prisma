@@ -48,6 +48,7 @@ model Plugin {
   version      String
   author       String
   configSchema String              @default("{}") // JSON serialized Zod schema
+  dependencies String              @default("{}") // JSON serialized dependencies { required: [], optional: [] }
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
   guilds       GuildPluginConfig[]
