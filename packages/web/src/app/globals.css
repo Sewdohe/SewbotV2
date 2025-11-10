@@ -20,31 +20,57 @@ body {
 }
 
 @layer components {
+  /* Mobile-first button styles with touch-friendly sizing */
   .btn {
-    @apply px-4 py-2 rounded-lg font-medium transition-colors;
+    @apply px-4 py-3 sm:py-2 rounded-lg font-medium transition-colors;
+    @apply min-h-[44px] touch-manipulation;
+    @apply text-base sm:text-sm;
   }
 
   .btn-primary {
-    @apply bg-discord-blurple hover:bg-discord-blurple/80 text-white;
+    @apply bg-discord-blurple hover:bg-discord-blurple/80 active:bg-discord-blurple/70 text-white;
   }
 
   .btn-secondary {
-    @apply bg-gray-600 hover:bg-gray-700 text-white;
+    @apply bg-gray-600 hover:bg-gray-700 active:bg-gray-800 text-white;
   }
 
   .btn-danger {
-    @apply bg-discord-red hover:bg-discord-red/80 text-white;
+    @apply bg-discord-red hover:bg-discord-red/80 active:bg-discord-red/70 text-white;
   }
 
+  /* Mobile-first card with responsive padding */
   .card {
-    @apply bg-gray-800 rounded-lg p-6 shadow-lg;
+    @apply bg-gray-800 rounded-lg shadow-lg;
+    @apply p-4 sm:p-5 md:p-6;
   }
 
+  /* Mobile-first input with larger touch targets */
   .input {
-    @apply bg-gray-700 border border-gray-600 rounded-lg px-4 py-2 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-discord-blurple;
+    @apply bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400;
+    @apply px-3 py-3 sm:px-4 sm:py-2;
+    @apply text-base;
+    @apply focus:outline-none focus:ring-2 focus:ring-discord-blurple;
+    @apply min-h-[44px] touch-manipulation;
   }
 
+  /* Select/dropdown with touch-friendly sizing */
+  select.input {
+    @apply cursor-pointer;
+  }
+
+  /* Mobile-first label */
   .label {
-    @apply text-sm font-medium text-gray-300 mb-2 block;
+    @apply text-sm sm:text-sm font-medium text-gray-300 mb-2 block;
+  }
+
+  /* Touch-friendly checkbox */
+  input[type="checkbox"] {
+    @apply w-5 h-5 sm:w-4 sm:h-4 touch-manipulation;
+  }
+
+  /* Container with mobile-safe padding */
+  .container-safe {
+    @apply px-4 sm:px-6 lg:px-8;
   }
 }

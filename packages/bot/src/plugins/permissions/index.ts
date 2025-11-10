@@ -10,9 +10,9 @@ const permissionsConfigSchema = z.object({
     .default([])
     .describe('Role IDs that have admin permissions')
     .meta({
-      uiType: 'text',
-      label: 'Admin Role IDs (comma-separated)',
-      helpText: 'Enter role IDs separated by commas. Members with these roles will have admin permissions.',
+      uiType: 'role-multi-select',
+      label: 'Admin Roles',
+      helpText: 'Select roles that should have admin permissions. Members with these roles can use admin commands.',
     }),
 
   moderatorRoles: z
@@ -20,9 +20,9 @@ const permissionsConfigSchema = z.object({
     .default([])
     .describe('Role IDs that have moderator permissions')
     .meta({
-      uiType: 'text',
-      label: 'Moderator Role IDs (comma-separated)',
-      helpText: 'Enter role IDs separated by commas. Members with these roles will have moderator permissions.',
+      uiType: 'role-multi-select',
+      label: 'Moderator Roles',
+      helpText: 'Select roles that should have moderator permissions. Members with these roles can use moderation commands.',
     }),
 });
 

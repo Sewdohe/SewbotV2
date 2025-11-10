@@ -71,53 +71,63 @@ export default function GuildPluginsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-xl">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="text-lg sm:text-xl">Loading...</div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="card max-w-md">
-          <h2 className="text-2xl font-bold mb-4 text-discord-red">Error</h2>
-          <p className="text-gray-300">{error}</p>
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="card w-full max-w-md">
+          <h2 className="text-xl sm:text-2xl font-bold mb-4 text-discord-red">Error</h2>
+          <p className="text-sm sm:text-base text-gray-300">{error}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen p-8">
+    <div className="min-h-screen container-safe py-6 sm:py-8">
       <div className="max-w-6xl mx-auto">
-        <div className="mb-8">
-          <Link href="/dashboard" className="text-discord-blurple hover:underline mb-2 inline-block">
+        {/* Header Section */}
+        <div className="mb-6 sm:mb-8">
+          <Link
+            href="/dashboard"
+            className="text-discord-blurple hover:underline mb-2 inline-block text-sm sm:text-base touch-manipulation"
+          >
             ← Back to Servers
           </Link>
-          <h1 className="text-4xl font-bold">Plugins</h1>
+          <h1 className="text-2xl xs:text-3xl sm:text-4xl font-bold">Plugins</h1>
         </div>
 
-        <div className="grid grid-cols-1 gap-6">
+        {/* Plugins List */}
+        <div className="grid grid-cols-1 gap-4 sm:gap-6">
           {plugins.map((plugin) => (
             <div key={plugin.id} className="card">
-              <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-2">
-                    <h3 className="text-2xl font-bold">{plugin.name}</h3>
-                    <span className="text-sm text-gray-400">v{plugin.version}</span>
+              {/* Mobile: Stack everything vertically */}
+              {/* Desktop: Side-by-side layout */}
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  {/* Plugin Header */}
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <h3 className="text-xl sm:text-2xl font-bold">{plugin.name}</h3>
+                    <span className="text-xs sm:text-sm text-gray-400">v{plugin.version}</span>
                     {plugin.enabled && (
-                      <span className="px-2 py-1 bg-discord-green/20 text-discord-green text-xs rounded">
+                      <span className="px-2 py-1 bg-discord-green/20 text-discord-green text-xs rounded whitespace-nowrap">
                         Active
                       </span>
                     )}
                   </div>
-                  <p className="text-gray-300 mb-2">{plugin.description}</p>
-                  <p className="text-sm text-gray-400">by {plugin.author}</p>
 
-                  {/* Show dependencies if any */}
+                  {/* Plugin Description */}
+                  <p className="text-sm sm:text-base text-gray-300 mb-2">{plugin.description}</p>
+                  <p className="text-xs sm:text-sm text-gray-400">by {plugin.author}</p>
+
+                  {/* Dependencies */}
                   {(plugin.dependencies?.required && plugin.dependencies.required.length > 0) && (
-                    <div className="mt-3 text-sm">
+                    <div className="mt-3 text-xs sm:text-sm">
                       <span className="text-gray-400">Required plugins: </span>
                       <span className="text-discord-blurple">
                         {plugin.dependencies.required.map(getPluginName).join(', ')}
@@ -126,7 +136,7 @@ export default function GuildPluginsPage() {
                   )}
 
                   {(plugin.dependencies?.optional && plugin.dependencies.optional.length > 0) && (
-                    <div className="mt-2 text-sm">
+                    <div className="mt-2 text-xs sm:text-sm">
                       <span className="text-gray-400">Optional plugins: </span>
                       <span className="text-gray-500">
                         {plugin.dependencies.optional.map(getPluginName).join(', ')}
@@ -135,18 +145,19 @@ export default function GuildPluginsPage() {
                   )}
                 </div>
 
-                <div className="flex gap-2 ml-4">
+                {/* Action Buttons - Stack on mobile, inline on desktop */}
+                <div className="flex flex-col xs:flex-row sm:flex-col md:flex-row gap-2 sm:ml-4 sm:flex-shrink-0">
                   {plugin.enabled ? (
                     <>
                       <Link
                         href={`/dashboard/${guildId}/plugins/${plugin.id}`}
-                        className="btn btn-primary"
+                        className="btn btn-primary w-full xs:w-auto text-center"
                       >
                         Configure
                       </Link>
                       <button
                         onClick={() => togglePlugin(plugin.id, plugin.enabled)}
-                        className="btn btn-danger"
+                        className="btn btn-danger w-full xs:w-auto"
                       >
                         Disable
                       </button>
@@ -154,7 +165,7 @@ export default function GuildPluginsPage() {
                   ) : (
                     <button
                       onClick={() => togglePlugin(plugin.id, plugin.enabled)}
-                      className="btn btn-primary"
+                      className="btn btn-primary w-full xs:w-auto"
                     >
                       Enable
                     </button>
@@ -164,9 +175,10 @@ export default function GuildPluginsPage() {
             </div>
           ))}
 
+          {/* Empty State */}
           {plugins.length === 0 && (
             <div className="card text-center">
-              <p className="text-xl text-gray-400">No plugins available</p>
+              <p className="text-base sm:text-xl text-gray-400">No plugins available</p>
             </div>
           )}
         </div>

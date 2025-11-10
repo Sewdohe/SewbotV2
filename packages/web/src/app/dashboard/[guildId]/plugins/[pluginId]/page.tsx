@@ -74,54 +74,57 @@ export default function PluginConfigPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-xl">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="text-lg sm:text-xl">Loading...</div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="card max-w-md">
-          <h2 className="text-2xl font-bold mb-4 text-discord-red">Error</h2>
-          <p className="text-gray-300">{error}</p>
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="card w-full max-w-md">
+          <h2 className="text-xl sm:text-2xl font-bold mb-4 text-discord-red">Error</h2>
+          <p className="text-sm sm:text-base text-gray-300">{error}</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen p-8">
+    <div className="min-h-screen container-safe py-6 sm:py-8">
       <div className="max-w-4xl mx-auto">
-        <div className="mb-8">
+        {/* Header Section */}
+        <div className="mb-6 sm:mb-8">
           <Link
             href={`/dashboard/${guildId}`}
-            className="text-discord-blurple hover:underline mb-2 inline-block"
+            className="text-discord-blurple hover:underline mb-2 inline-block text-sm sm:text-base touch-manipulation"
           >
             ← Back to Plugins
           </Link>
-          <h1 className="text-4xl font-bold mb-2">{plugin.name}</h1>
-          <p className="text-gray-300">{plugin.description}</p>
-          <p className="text-sm text-gray-400 mt-1">
+          <h1 className="text-2xl xs:text-3xl sm:text-4xl font-bold mb-2">{plugin.name}</h1>
+          <p className="text-sm sm:text-base text-gray-300">{plugin.description}</p>
+          <p className="text-xs sm:text-sm text-gray-400 mt-1">
             v{plugin.version} by {plugin.author}
           </p>
         </div>
 
+        {/* Configuration Form */}
         <form onSubmit={handleSubmit} className="card">
-          <h2 className="text-2xl font-bold mb-6">Configuration</h2>
+          <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6">Configuration</h2>
 
           {/* Help banner */}
-          <div className="bg-discord-blurple/10 border border-discord-blurple/30 rounded-lg p-4 mb-6">
-            <h3 className="text-sm font-semibold text-discord-blurple mb-1">
+          <div className="bg-discord-blurple/10 border border-discord-blurple/30 rounded-lg p-3 sm:p-4 mb-4 sm:mb-6">
+            <h3 className="text-xs sm:text-sm font-semibold text-discord-blurple mb-1">
               ⚙️ Configure this plugin
             </h3>
-            <p className="text-sm text-gray-300">
+            <p className="text-xs sm:text-sm text-gray-300">
               Set up the options below and click "Save Configuration" for the changes to take effect.
               The bot will apply your settings immediately.
             </p>
           </div>
 
+          {/* Config Fields */}
           {schema?.fields?.map((field: ParsedField) => (
             <ConfigField
               key={field.key}
@@ -134,18 +137,25 @@ export default function PluginConfigPage() {
           ))}
 
           {(!schema?.fields || schema.fields.length === 0) && (
-            <p className="text-gray-400 mb-6">This plugin has no configurable options.</p>
+            <p className="text-sm sm:text-base text-gray-400 mb-6">
+              This plugin has no configurable options.
+            </p>
           )}
 
-          <div className="flex items-center gap-4">
-            <button type="submit" disabled={saving} className="btn btn-primary">
+          {/* Save Button and Success Message */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
+            <button
+              type="submit"
+              disabled={saving}
+              className="btn btn-primary w-full sm:w-auto"
+            >
               {saving ? 'Saving...' : 'Save Configuration'}
             </button>
 
             {saveSuccess && (
-              <span className="text-discord-green flex items-center gap-2">
+              <span className="text-discord-green flex items-center gap-2 text-sm sm:text-base">
                 <svg
-                  className="w-5 h-5"
+                  className="w-4 h-4 sm:w-5 sm:h-5"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -163,9 +173,10 @@ export default function PluginConfigPage() {
           </div>
         </form>
 
-        <div className="mt-8 card bg-gray-900">
-          <h3 className="text-lg font-bold mb-2">Tips</h3>
-          <ul className="list-disc list-inside text-gray-400 space-y-1">
+        {/* Tips Section */}
+        <div className="mt-6 sm:mt-8 card bg-gray-900">
+          <h3 className="text-base sm:text-lg font-bold mb-2">Tips</h3>
+          <ul className="list-disc list-inside text-gray-400 space-y-1 text-xs sm:text-sm">
             <li>Changes take effect immediately after saving</li>
             <li>The bot must be enabled for this plugin to work</li>
             <li>Make sure the bot has the necessary permissions in your server</li>

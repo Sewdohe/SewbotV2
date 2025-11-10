@@ -41,8 +41,8 @@ const verificationConfigSchema = z.object({
     .string()
     .describe('Role to assign after verification')
     .meta({
-      uiType: 'text',
-      label: 'Verified Role ID',
+      uiType: 'role-select',
+      label: 'Verified Role',
       helpText: 'Role given to users who complete verification',
     }),
 
@@ -51,8 +51,8 @@ const verificationConfigSchema = z.object({
     .optional()
     .describe('Role to remove after verification (optional)')
     .meta({
-      uiType: 'text',
-      label: 'Unverified Role ID (Optional)',
+      uiType: 'role-select',
+      label: 'Unverified Role (Optional)',
       helpText: 'Role removed when user verifies (leave empty to skip)',
       nullable: true,
     }),
