@@ -319,7 +319,9 @@ export class PluginManager {
         const requiredLevel = (command as any).permissions.level;
         const member = interaction.member as any;
 
-        const hasPermission = permissionsAPI.hasPermission(member, requiredLevel, context);
+        // Create permissions plugin context (API needs its own config to check roles)
+        const permissionsContext = this.createPluginContext(guildId, 'permissions');
+        const hasPermission = permissionsAPI.hasPermission(member, requiredLevel, permissionsContext);
 
         if (!hasPermission) {
           await interaction.reply({

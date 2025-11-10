@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Events } from 'discord.js';
+import { Client, GatewayIntentBits, Events, Partials } from 'discord.js';
 import dotenv from 'dotenv';
 import { ApiClient } from './api/ApiClient';
 import { PluginManager } from './core/PluginManager';
@@ -6,6 +6,12 @@ import { CommandManager } from './core/CommandManager';
 
 // Load environment variables
 dotenv.config();
+
+// Debug: Log what we got
+console.log('🔍 Environment check:');
+console.log('  DISCORD_TOKEN:', process.env.DISCORD_TOKEN ? '✓ Set' : '✗ Missing');
+console.log('  DISCORD_CLIENT_ID:', process.env.DISCORD_CLIENT_ID ? '✓ Set' : '✗ Missing');
+console.log('  DISCORD_CLIENT_ID value:', process.env.DISCORD_CLIENT_ID);
 
 // Validate environment variables
 if (!process.env.DISCORD_TOKEN) {
@@ -30,7 +36,9 @@ const client = new Client({
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMessageReactions,
   ],
+  partials: [Partials.Message, Partials.Channel, Partials.Reaction],
 });
 
 // Create API client
@@ -107,6 +115,18 @@ client.on(Events.InteractionCreate, async (interaction) => {
     interaction.guild.id,
     interaction.commandName,
     interaction
+  );
+});
+
+// Reaction add event (for plugins)
+client.on(Events.MessageReactionAdd, async (reaction, user, details) => {
+  if (!reaction.message.guild) return;
+  await pluginManager.executePluginEvents(
+    reaction.message.guild.id,
+    'messageReactionAdd',
+    reaction,
+    user,
+    details
   );
 });
 

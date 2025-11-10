@@ -3,8 +3,11 @@
 # Exit on error
 set -e
 
-echo "Building all packages..."
-bun run build
+echo "Building backend packages (bot and api)..."
+echo "Note: Web app will be built on server with production .env"
+cd packages/shared && bun run build && cd ../..
+cd packages/bot && bun run build && cd ../..
+cd packages/api && bun run build && cd ../..
 
 echo "Generating Prisma client with deployment binaries..."
 cd packages/api
@@ -27,7 +30,7 @@ rsync -av --progress . deploy/ \
   --exclude '.env.*' \
   --exclude 'deploy' \
   --exclude 'deploy.zip' \
-  --exclude '.next/cache'
+  --exclude '.next'
 
 # Copy the generated Prisma client WITH binaries
 echo "Copying Prisma client binaries..."
@@ -49,10 +52,13 @@ echo "✅ Deployment package created: deploy.zip"
 echo ""
 echo "NOTE: Prisma client binaries are pre-generated and included in the package!"
 echo ""
-echo "To deploy:"
-echo "1. Upload deploy.zip to your Pterodactyl server"
-echo "2. Unzip: unzip deploy.zip"
+echo "To deploy to Pterodactyl:"
+echo "1. Upload deploy.zip to your server"
+echo "2. Unzip: unzip -o deploy.zip"
 echo "3. Create .env files in packages/api, packages/bot, and packages/web"
-echo "4. Run ONE-TIME setup: bun run deploy:setup"
-echo "   (This sets up the database schema - takes a few seconds)"
-echo "5. Start services: bun run start"
+echo "4. Run server setup: bash deploy-server.sh"
+echo "   (This sets up database + builds web app with production .env)"
+echo "5. Set startup command to: bun run start"
+echo ""
+echo "Or use this as your Pterodactyl startup command:"
+echo "   bash deploy-server.sh && bun run start"
