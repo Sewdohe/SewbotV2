@@ -5,7 +5,7 @@
   "scripts": {
     "build": "bun build src/index.ts --target=node --outdir=dist",
     "dev": "bun --watch src/index.ts",
-    "start": "bun run dist/index.js",
+    "start": "bun dist/index.js",
     "clean": "rm -rf dist"
   },
   "dependencies": {

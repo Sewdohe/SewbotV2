@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CommandInteraction, ClientEvents } from 'discord.js';
+import type { CommandInteraction, ClientEvents, Client } from 'discord.js';
 
 /**
  * Plugin metadata describing the plugin's identity and configuration
@@ -92,6 +92,9 @@ export interface PluginContext {
 
   /** Plugin registry for inter-plugin communication */
   plugins: PluginRegistry;
+
+  /** Discord client instance for sending messages and accessing guilds */
+  client: Client;
 }
 
 /**

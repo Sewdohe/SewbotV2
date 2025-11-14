@@ -5,8 +5,10 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { prisma } from './prisma';
 
-// Load environment variables
-dotenv.config();
+// Load environment variables from package directory
+// When running from dist/index.js, __dirname is dist/, so we need to go up one level
+import path from 'path';
+dotenv.config({ path: path.join(__dirname, '../.env') });
 
 // Import routes
 import authRoutes from './routes/auth';

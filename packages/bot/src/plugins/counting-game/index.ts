@@ -372,10 +372,64 @@ const countingGamePlugin: Plugin = {
     } else {
       console.log('   ℹ️  Economy integration disabled (Economy plugin not enabled)');
     }
+
+    // Announce the current count in the counting channel
+    const config = context.config as CountingConfig;
+    const storage = context.storage;
+    const guildId = context.guildId;
+
+    if (config.channelId) {
+      try {
+        const guild = await context.client.guilds.fetch(guildId);
+        const channel = await guild.channels.fetch(config.channelId);
+
+        if (channel && channel.isTextBased()) {
+          const gameState = await getGameState(storage, guildId);
+
+          if (gameState.currentCount === 0) {
+            await channel.send('🔢 **Counting game is now active!** Start counting from 1.');
+          } else {
+            await channel.send(
+              `🔢 **Counting game is back online!**\n` +
+                `The last count was **${gameState.currentCount}**. Continue from **${gameState.currentCount + 1}**.`
+            );
+          }
+        }
+      } catch (error: any) {
+        console.error('Failed to send counting game startup message:', error.message);
+      }
+    }
   },
 
   onUnload: async (context: PluginContext) => {
     console.log('❌ Counting Game plugin unloaded');
+
+    // Announce that counting has been disabled
+    const config = context.config as CountingConfig;
+    const storage = context.storage;
+    const guildId = context.guildId;
+
+    if (config.channelId) {
+      try {
+        const guild = await context.client.guilds.fetch(guildId);
+        const channel = await guild.channels.fetch(config.channelId);
+
+        if (channel && channel.isTextBased()) {
+          const gameState = await getGameState(storage, guildId);
+
+          if (gameState.currentCount === 0) {
+            await channel.send('🛑 **Counting game has been disabled.**');
+          } else {
+            await channel.send(
+              `🛑 **Counting game has been disabled.**\n` +
+                `The count was at **${gameState.currentCount}**.`
+            );
+          }
+        }
+      } catch (error: any) {
+        console.error('Failed to send counting game shutdown message:', error.message);
+      }
+    }
   },
 };
 

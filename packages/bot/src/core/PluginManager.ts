@@ -144,10 +144,26 @@ export class PluginManager {
       this.pluginAPIs.set(pluginId, plugin.api);
     }
 
-    // Register slash commands if plugin defines any (skip during bulk sync)
-    if (!skipCommandRegistration && plugin.commands && plugin.commands.length > 0) {
+    // Sync ALL commands for this guild (skip during bulk sync where we sync all at once)
+    if (!skipCommandRegistration) {
       try {
-        await this.commandManager.registerCommands(guildId, pluginId, plugin.commands);
+        // Get all enabled plugins for this guild and sync all their commands at once
+        const enabledPlugins = this.guildEnabledPlugins.get(guildId);
+        if (enabledPlugins) {
+          const pluginCommands = Array.from(enabledPlugins)
+            .map(pId => {
+              const p = this.plugins.get(pId);
+              return {
+                pluginId: pId,
+                commands: p?.commands || [],
+              };
+            })
+            .filter(p => p.commands.length > 0);
+
+          if (pluginCommands.length > 0) {
+            await this.commandManager.syncCommands(guildId, pluginCommands);
+          }
+        }
       } catch (error: any) {
         // Rollback: remove from enabled plugins
         this.guildEnabledPlugins.get(guildId)?.delete(pluginId);
@@ -615,6 +631,7 @@ export class PluginManager {
       config,
       storage,
       plugins,
+      client: this.client,
     };
   }
 
@@ -622,10 +639,7 @@ export class PluginManager {
    * Set up API event listeners
    */
   private setupApiListeners(): void {
-    // ⬇️ ADD THIS LINE ⬇️
     this.apiClient.on('configUpdate', async (data: any, guildId?: string) => {
-      console.log(`[DEBUG] Received 'configUpdate' event:`, { data, guildId });
-
       if (!guildId) return;
       try {
         await this.updatePluginConfig(guildId, data.pluginId, data.config);
@@ -635,8 +649,6 @@ export class PluginManager {
     });
 
     this.apiClient.on('pluginEnable', async (data: any, guildId?: string) => {
-      // ⬇️ ADD THIS LINE ⬇️
-      console.log(`[DEBUG] Received 'pluginEnable' event:`, { data, guildId });
       if (!guildId) return;
       try {
         await this.enablePluginForGuild(guildId, data.pluginId, data.config);
@@ -646,8 +658,6 @@ export class PluginManager {
     });
 
     this.apiClient.on('pluginDisable', async (data: any, guildId?: string) => {
-      // ⬇️ ADD THIS LINE ⬇️
-      console.log(`[DEBUG] Received 'pluginDisable' event:`, { data, guildId });
       if (!guildId) return;
       try {
         await this.disablePluginForGuild(guildId, data.pluginId);

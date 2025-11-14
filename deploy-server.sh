@@ -1,27 +1,60 @@
 #!/bin/bash
 
-# Server-side deployment setup script
-# Run this AFTER unzipping deploy.zip and creating .env files
+# Server-side FIRST-TIME SETUP script
+# Run this ONCE after uploading deploy.zip
 
 set -e
 
-echo "🚀 Running server-side deployment setup..."
+echo "🚀 First-Time Server Setup"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
+echo "This script will:"
+echo "  1. Install dependencies"
+echo "  2. Generate Prisma client"
+echo "  3. Setup database"
+echo "  4. Build web app"
+echo ""
+echo "⚠️  Make sure you have created .env files first!"
+echo ""
+read -p "Continue? (y/n) " -n 1 -r
+echo
+if [[ ! $REPLY =~ ^[Yy]$ ]]
+then
+    echo "Setup cancelled."
+    exit 1
+fi
 
-# Step 1: Database setup (one-time, safe to run multiple times)
-echo "1️⃣  Setting up database schema..."
+# Step 1: Install dependencies
+echo ""
+echo "1️⃣  Installing dependencies..."
+bun install
+
+# Step 2: Generate Prisma client
+echo ""
+echo "2️⃣  Generating Prisma client..."
 cd packages/api
-bun x prisma db push --skip-generate
+bun x prisma generate
 cd ../..
 
-# Step 2: Build web app with server's .env
+# Step 3: Database setup (ONE-TIME ONLY)
 echo ""
-echo "2️⃣  Building web app with production environment..."
+echo "3️⃣  Setting up database schema..."
+cd packages/api
+bun x prisma db push
+cd ../..
+
+# Step 4: Build web app with server's .env
+echo ""
+echo "4️⃣  Building web app..."
 cd packages/web
 bun run build
 cd ../..
 
 echo ""
-echo "✅ Server-side setup complete!"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "✅ Setup complete!"
 echo ""
-echo "You can now start the services with: bun run start"
+echo "🚀 Start the bot with: bun run start"
+echo ""
+echo "⚠️  Your Pterodactyl startup command should be:"
+echo "   bun run start"

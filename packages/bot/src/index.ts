@@ -4,8 +4,10 @@ import { ApiClient } from './api/ApiClient';
 import { PluginManager } from './core/PluginManager';
 import { CommandManager } from './core/CommandManager';
 
-// Load environment variables
-dotenv.config();
+// Load environment variables from package directory
+// When running from dist/index.js, __dirname is dist/, so we need to go up one level
+import path from 'path';
+dotenv.config({ path: path.join(__dirname, '../.env') });
 
 // Debug: Log what we got
 console.log('🔍 Environment check:');
