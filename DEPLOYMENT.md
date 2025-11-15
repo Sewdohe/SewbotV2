@@ -1,137 +1,115 @@
 # Deployment Guide
 
-## 🚀 First-Time Deployment to Pterodactyl
+This project uses Git-based deployment. **No more deploy.zip uploads!**
 
-### Step 1: Build the deployment package
-On your local machine:
+## Quick Start
+
+**Local development:**
 ```bash
-bash build.sh
+git add .
+git commit -m "Your changes"
+git push
 ```
 
-This creates `deploy.zip` with all compiled code and dependencies.
+**On server:**
+```bash
+bun run update  # Pull latest, rebuild, ready to restart
+```
 
-### Step 2: Upload to server
-1. Upload `deploy.zip` to your Pterodactyl server
-2. Unzip the package:
-   ```bash
-   unzip -o deploy.zip
-   ```
+---
 
-### Step 3: Configure environment variables
-Create `.env` files in these directories (at the package root level):
+## First-Time Server Setup
 
-**`packages/api/.env`:**
-```env
-DATABASE_URL="your-database-url"
-SESSION_SECRET="random-secret-key"
+### 1. Clone Repository
+
+```bash
+cd /home/container  # or your server directory
+git clone https://github.com/YOUR_USERNAME/sewbotv2.git .
+```
+
+### 2. Create Environment Files
+
+Create three `.env` files from the examples:
+
+**packages/api/.env:**
+```bash
+DATABASE_URL="file:./production.db"
+SESSION_SECRET="random-secret-key-here"
 DISCORD_CLIENT_ID="your-discord-app-id"
 DISCORD_CLIENT_SECRET="your-discord-client-secret"
-DISCORD_BOT_TOKEN="your-bot-token"
-FRONTEND_URL="https://your-domain.com"
+DISCORD_BOT_TOKEN="your-bot-token-here"
+FRONTEND_URL="http://your-server-ip:3001"
+BOT_API_KEY="secure-random-string"
 ```
 
-**`packages/bot/.env`:**
-```env
-DISCORD_TOKEN="your-bot-token"
-DISCORD_CLIENT_ID="your-discord-app-id"
-API_URL="http://localhost:3001"
-API_KEY="your-api-key"
-TRANSPORT="polling"
-```
-
-**`packages/web/.env`:**
-```env
-NEXT_PUBLIC_API_URL="http://localhost:3001"
-```
-
-### Step 4: Run first-time setup
-⚠️ **ONLY RUN THIS ONCE!**
+**packages/bot/.env:**
 ```bash
-bash deploy-server.sh
+DISCORD_TOKEN="your-bot-token-here"
+DISCORD_CLIENT_ID="your-discord-app-id"
+API_URL="http://localhost:3033"
+API_KEY="same-as-bot-api-key-above"
+TRANSPORT="polling"
+POLLING_INTERVAL="30000"
 ```
 
-This script will:
-- Set up the database schema
-- Build the web app with your production `.env`
+**packages/web/.env:**
+```bash
+NEXT_PUBLIC_API_URL="http://your-server-ip:3033"
+```
 
-It will ask for confirmation before running.
+### 3. Run Setup
 
-### Step 5: Set startup command
-In Pterodactyl, set your startup command to:
+```bash
+bun run setup
+```
+
+This will:
+- Install all dependencies
+- Generate Prisma client
+- Setup the database
+- Build all packages (bot, api, web)
+
+### 4. Start the Bot
+
 ```bash
 bun run start
 ```
 
-⚠️ **DO NOT** use `bash deploy-server.sh && bun run start` as the startup command!
+Or set this as your Pterodactyl startup command.
 
-## 🔄 Updating an Existing Deployment
+---
 
-When you want to deploy code updates:
+## Updating Your Deployment
 
-### Step 1: Build new package
-On your local machine:
+### Simple Update (Recommended)
+
 ```bash
-bash build.sh
+bun run update
 ```
 
-### Step 2: Upload and unzip
-```bash
-unzip -o deploy.zip
-```
+This pulls the latest code, installs dependencies, regenerates Prisma client, and rebuilds everything.
 
-### Step 3: Restart the bot
-Just restart the bot in Pterodactyl. Your configs and database will be preserved.
+Then restart your bot (via Pterodactyl panel or `bun run start`).
 
-**DO NOT** run `deploy-server.sh` again unless you want to reset the database!
+---
 
-## 🗃️ Database Migrations
+## Pterodactyl Configuration
 
-If you need to update the database schema:
+### Recommended Setup
 
-1. Update the Prisma schema in `packages/api/prisma/schema.prisma`
-2. Create a migration:
-   ```bash
-   cd packages/api
-   bun x prisma migrate dev --name your_migration_name
-   ```
-3. Deploy the migration on the server:
-   ```bash
-   cd packages/api
-   bun x prisma migrate deploy
-   ```
+- **Docker Image:** `ghcr.io/parkervcp/yolks:bun_latest`
+- **Startup Command:** `bun run start`
+- **Installation:** Clone from Git, create .env files, run `bun run setup`
 
-## 🛑 Troubleshooting
+---
 
-### "All my configs are gone after restart!"
-- Make sure your Pterodactyl startup command is **only** `bun run start`
-- If it includes `bash deploy-server.sh`, remove that part
-- `deploy-server.sh` should only be run once during initial setup
+## Scripts Reference
 
-### "Environment variables not loading" / "DISCORD_TOKEN is missing"
-- Ensure `.env` files are in the correct locations:
-  - `packages/api/.env` (NOT in `packages/api/dist/.env`)
-  - `packages/bot/.env` (NOT in `packages/bot/dist/.env`)
-  - `packages/web/.env`
-- The code looks for `.env` files in the package root, one level up from the `dist` folder
-- Double-check there are no typos in your `.env` file variable names
-- Make sure the `.env` file doesn't have a `.txt` extension (check with `ls -la`)
-
-### "Database connection error"
-- Check that your `DATABASE_URL` in `packages/api/.env` is correct
-- Ensure the database exists and is accessible
-- Verify the database URL format matches your database type
-
-### "Web app shows old data"
-- The web app is built during first-time setup with your `.env` values
-- If you change `.env` in `packages/web`, you need to rebuild:
-  ```bash
-  cd packages/web
-  bun run build
-  ```
-
-## 📝 Notes
-
-- The database and configs persist across restarts
-- Only `packages/web` needs rebuilding if you change its `.env`
-- The bot and API use `.env` at runtime (no rebuild needed for changes)
-- Prisma client binaries are pre-generated and included in `deploy.zip`
+| Script | What It Does |
+|--------|--------------|
+| `bun run setup` | First-time setup (install, Prisma, DB, build) |
+| `bun run update` | Pull latest + rebuild |
+| `bun run start` | Start all services (bot, API, web) |
+| `bun run build` | Build all packages |
+| `bun run prisma:generate` | Generate Prisma client |
+| `bun run prisma:push` | Push schema changes to DB |

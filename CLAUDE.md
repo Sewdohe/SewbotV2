@@ -28,8 +28,19 @@ bun run build:shared       # Shared package (types/schemas/plugins)
 bun run build:bot          # Bot package
 bun run build:api          # API package
 bun run build:web          # Web package
-bash build.sh              # Production deployment package (creates deploy.zip)
 ```
+
+### Deployment
+```bash
+bun run setup              # First-time server setup (install + Prisma + build)
+bun run update             # Pull latest code and rebuild (for updates)
+bun run start              # Start all services (bot, API, web)
+```
+
+**Deployment Workflow:**
+- Local: Commit and push to GitHub (`git push`)
+- Server: Pull and rebuild (`bun run update`), then restart
+- See `DEPLOYMENT.md` for complete setup instructions
 
 ### Database Operations
 ```bash
@@ -280,6 +291,7 @@ import { Plugin, PluginContext } from '../..';  // NOT '@discord-bot-manager/sha
 
 ## Key Files Reference
 
+- `DEPLOYMENT.md` - Complete deployment guide (Git-based workflow)
 - `packages/bot/PLUGIN_GUIDE.md` - Comprehensive plugin development guide
 - `packages/shared/src/types/plugin.ts` - Core plugin type definitions
 - `packages/shared/src/plugins/index.ts` - Central plugin registry
