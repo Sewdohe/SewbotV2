@@ -42,16 +42,17 @@ model Guild {
 
 // Plugin definition (metadata about a plugin)
 model Plugin {
-  id           String              @id // Plugin ID (e.g., "welcome-message")
-  name         String
-  description  String
-  version      String
-  author       String
-  configSchema String              @default("{}") // JSON serialized Zod schema
-  dependencies String              @default("{}") // JSON serialized dependencies { required: [], optional: [] }
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
-  guilds       GuildPluginConfig[]
+  id            String              @id // Plugin ID (e.g., "welcome-message")
+  name          String
+  description   String
+  version       String
+  author        String
+  configSchema  String              @default("{}") // JSON serialized Zod schema
+  dependencies  String              @default("{}") // JSON serialized dependencies { required: [], optional: [] }
+  webComponents String              @default("[]") // JSON serialized custom web components
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  guilds        GuildPluginConfig[]
 }
 
 // Plugin configuration for a specific guild

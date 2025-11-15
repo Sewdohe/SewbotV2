@@ -2,6 +2,32 @@ import { z } from 'zod';
 import type { CommandInteraction, ClientEvents, Client } from 'discord.js';
 
 /**
+ * Custom web component that can be rendered in the web panel
+ */
+export interface PluginWebComponent {
+  /** Unique identifier for this component */
+  id: string;
+
+  /** Human-readable name */
+  name: string;
+
+  /** React component code as string */
+  componentCode: string;
+
+  /** Component props TypeScript interface as string (optional) */
+  propsInterface?: string;
+
+  /** Route path (e.g., 'leaderboard', 'shop') - creates /dashboard/[guildId]/plugins/[pluginId]/[componentId] */
+  route?: string;
+
+  /** Whether this is a custom config field */
+  isConfigField?: boolean;
+
+  /** Config field type name (if isConfigField) - matches configSchema field's uiType */
+  fieldType?: string;
+}
+
+/**
  * Plugin metadata describing the plugin's identity and configuration
  */
 export interface PluginMetadata {
@@ -20,6 +46,11 @@ export interface PluginMetadata {
     /** Optional plugins that enhance this plugin's functionality if available */
     optional?: string[];
   };
+  /**
+   * Custom web components for this plugin
+   * Can be full page routes or custom config field types
+   */
+  webComponents?: PluginWebComponent[];
 }
 
 /**

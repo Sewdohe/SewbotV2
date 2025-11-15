@@ -222,6 +222,116 @@ const economyPlugin: Plugin = {
     author: 'Sewdohe',
     description: 'Complete economy system with currency, shop, inventory, and leaderboard.',
     configSchema: economyConfigSchema,
+    webComponents: [
+      {
+        id: 'economy-leaderboard',
+        name: 'Leaderboard',
+        route: 'leaderboard',
+        componentCode: `
+import React from 'react';
+
+export default function EconomyLeaderboard({ guildId, config }) {
+  const [leaderboard, setLeaderboard] = React.useState([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState(null);
+
+  React.useEffect(() => {
+    async function loadLeaderboard() {
+      try {
+        // This would call a plugin API endpoint
+        // For now, showing example structure
+        setLeaderboard([
+          { userId: '1', username: 'User1', total: 5000 },
+          { userId: '2', username: 'User2', total: 3500 },
+          { userId: '3', username: 'User3', total: 2100 },
+        ]);
+        setLoading(false);
+      } catch (err) {
+        setError(err.message);
+        setLoading(false);
+      }
+    }
+    loadLeaderboard();
+  }, [guildId]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <div className="text-gray-400">Loading leaderboard...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="card bg-red-500/10 border border-red-500/20 p-6">
+        <p className="text-red-400">{error}</p>
+      </div>
+    );
+  }
+
+  const currencyName = config?.currencyName || 'coins';
+
+  return (
+    <div className="space-y-4">
+      <div className="card">
+        <h2 className="text-2xl font-bold mb-4">💰 Economy Leaderboard</h2>
+        <p className="text-gray-400 mb-6">
+          Top members by total {currencyName}s (wallet + bank)
+        </p>
+
+        <div className="space-y-2">
+          {leaderboard.map((entry, index) => (
+            <div
+              key={entry.userId}
+              className="flex items-center justify-between p-4 bg-gray-800 rounded-lg border border-gray-700"
+            >
+              <div className="flex items-center gap-4">
+                <div className="text-2xl font-bold text-gray-500 w-8">
+                  #{index + 1}
+                </div>
+                <div>
+                  <div className="font-semibold text-white">
+                    {entry.username}
+                  </div>
+                  <div className="text-sm text-gray-400">
+                    ID: {entry.userId}
+                  </div>
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-xl font-bold text-discord-green">
+                  {entry.total.toLocaleString()}
+                </div>
+                <div className="text-sm text-gray-400">
+                  {currencyName}s
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {leaderboard.length === 0 && (
+          <div className="text-center text-gray-400 py-8">
+            No economy data yet. Start earning {currencyName}s!
+          </div>
+        )}
+      </div>
+
+      <div className="card bg-gray-900">
+        <h3 className="text-lg font-bold mb-2">💡 How to earn</h3>
+        <ul className="list-disc list-inside text-gray-400 space-y-1">
+          <li>Send messages in the server</li>
+          <li>Use /daily for your daily reward</li>
+          <li>Use /work to earn random amounts</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+        `.trim(),
+      },
+    ],
   },
 
   storage: economyStorageSchema,

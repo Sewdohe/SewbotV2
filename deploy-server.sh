@@ -16,12 +16,17 @@ echo "  4. Build web app"
 echo ""
 echo "⚠️  Make sure you have created .env files first!"
 echo ""
-read -p "Continue? (y/n) " -n 1 -r
-echo
-if [[ ! $REPLY =~ ^[Yy]$ ]]
-then
-    echo "Setup cancelled."
-    exit 1
+
+# Check if --yes flag is passed to skip confirmation
+if [[ "$1" != "--yes" ]]; then
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "Type 'yes' and press Enter to continue, or Ctrl+C to cancel:"
+    read -r REPLY
+    if [[ ! $REPLY =~ ^[Yy][Ee][Ss]$ ]]; then
+        echo "Setup cancelled."
+        exit 1
+    fi
+    echo ""
 fi
 
 # Step 1: Install dependencies

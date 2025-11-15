@@ -148,6 +148,7 @@ export interface PluginRegistrationData {
   author: string;
   configSchema: string; // JSON stringified ParsedConfigSchema
   dependencies: string; // JSON stringified { required?: string[], optional?: string[] }
+  webComponents: string; // JSON stringified PluginWebComponent[]
 }
 
 export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationData {
@@ -159,6 +160,9 @@ export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationDa
   // Serialize dependencies
   const dependencies = JSON.stringify(metadata.dependencies || {});
 
+  // Serialize web components
+  const webComponents = JSON.stringify(metadata.webComponents || []);
+
   return {
     id: metadata.id,
     name: metadata.name,
@@ -167,5 +171,6 @@ export function parsePluginForRegistration(plugin: Plugin): PluginRegistrationDa
     author: metadata.author,
     configSchema: JSON.stringify(parsedSchema),
     dependencies,
+    webComponents,
   };
 }

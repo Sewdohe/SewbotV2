@@ -30,7 +30,17 @@ rsync -av --progress . deploy/ \
   --exclude '.env.*' \
   --exclude 'deploy' \
   --exclude 'deploy.zip' \
-  --exclude '.next'
+  --exclude '.next' \
+  --exclude 'setup-env.sh' \
+  --exclude 'start.sh' \
+  --exclude '/dist' \
+  --exclude '/api' \
+  --exclude '/bot' \
+  --exclude '/shared' \
+  --exclude '/web' \
+  --exclude 'packages/bot/src' \
+  --exclude 'packages/api/src' \
+  --exclude 'packages/shared/src'
 
 # Copy the generated Prisma client WITH binaries
 echo "Copying Prisma client binaries..."
@@ -52,21 +62,23 @@ echo "✅ Deployment package created: deploy.zip"
 echo ""
 echo "NOTE: Prisma client binaries are pre-generated and included in the package!"
 echo ""
-echo "📦 To deploy to Pterodactyl (FIRST TIME):"
+echo "📦 FIRST TIME DEPLOYMENT (Pterodactyl):"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "1. Upload deploy.zip to your server"
-echo "2. Unzip: unzip -o deploy.zip"
+echo "2. Unzip: unzip deploy.zip"
 echo "3. Create .env files in packages/api, packages/bot, and packages/web"
 echo "4. Run ONE-TIME setup: bash deploy-server.sh"
 echo "   (This sets up database + builds web app with production .env)"
 echo "5. Set Pterodactyl startup command to: bun run start"
 echo ""
-echo "🔄 To update existing deployment:"
+echo "🔄 UPDATE EXISTING DEPLOYMENT (RECOMMENDED):"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "1. Upload new deploy.zip to your server"
-echo "2. Unzip: unzip -o deploy.zip"
-echo "3. Restart the bot (configs and database will be preserved)"
+echo "2. Run: bash update-server.sh"
+echo "   (This automatically preserves your .env files!)"
+echo "3. Restart: bun run start"
 echo ""
-echo "⚠️  IMPORTANT: Your startup command should ONLY be 'bun run start'"
-echo "   Do NOT include 'bash deploy-server.sh' in the startup command!"
-echo "   That script should only be run once during initial setup."
+echo "⚠️  IMPORTANT:"
+echo "   - Startup command should ONLY be: bun run start"
+echo "   - deploy-server.sh = first time only"
+echo "   - update-server.sh = all future updates (preserves .env)"

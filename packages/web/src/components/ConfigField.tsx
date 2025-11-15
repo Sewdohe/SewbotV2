@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { PluginComponentRenderer } from './PluginComponentRenderer';
 
 interface FieldMetadata {
   uiType?: string;
@@ -39,9 +40,10 @@ interface ConfigFieldProps {
   value: any;
   onChange: (value: any) => void;
   allValues: Record<string, any>;
+  customComponents?: any[]; // Plugin web components
 }
 
-export function ConfigField({ guildId, field, value, onChange, allValues }: ConfigFieldProps) {
+export function ConfigField({ guildId, field, value, onChange, allValues, customComponents }: ConfigFieldProps) {
   const [channels, setChannels] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -101,6 +103,29 @@ export function ConfigField({ guildId, field, value, onChange, allValues }: Conf
   const helpText = field.metadata.helpText || field.description;
 
   function renderInput() {
+    // Check for custom field component first
+    if (customComponents && field.metadata.uiType) {
+      const customComponent = customComponents.find(
+        (c: any) => c.isConfigField && c.fieldType === field.metadata.uiType
+      );
+
+      if (customComponent) {
+        return (
+          <PluginComponentRenderer
+            componentCode={customComponent.componentCode}
+            props={{
+              field,
+              value,
+              onChange,
+              allValues,
+              guildId,
+            }}
+          />
+        );
+      }
+    }
+
+    // Default built-in field types
     switch (field.metadata.uiType) {
       case 'checkbox':
         return (

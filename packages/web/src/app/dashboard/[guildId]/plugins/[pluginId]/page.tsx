@@ -109,6 +109,31 @@ export default function PluginConfigPage() {
           </p>
         </div>
 
+        {/* Custom Component Pages */}
+        {plugin.webComponents && plugin.webComponents.filter((c: any) => c.route).length > 0 && (
+          <div className="card mb-6 sm:mb-8">
+            <h2 className="text-xl sm:text-2xl font-bold mb-4">Plugin Pages</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+              {plugin.webComponents
+                .filter((component: any) => component.route)
+                .map((component: any) => (
+                  <Link
+                    key={component.id}
+                    href={`/dashboard/${guildId}/plugins/${pluginId}/${component.id}`}
+                    className="block p-4 bg-gray-800 hover:bg-gray-700 rounded-lg border border-gray-700 hover:border-discord-blurple transition-all touch-manipulation"
+                  >
+                    <h3 className="text-base sm:text-lg font-bold text-white mb-1">
+                      {component.name}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-gray-400">
+                      View custom {component.name.toLowerCase()} page →
+                    </p>
+                  </Link>
+                ))}
+            </div>
+          </div>
+        )}
+
         {/* Configuration Form */}
         <form onSubmit={handleSubmit} className="card">
           <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6">Configuration</h2>
@@ -133,6 +158,7 @@ export default function PluginConfigPage() {
               value={config[field.key] ?? field.defaultValue}
               onChange={(value) => handleChange(field.key, value)}
               allValues={config}
+              customComponents={plugin?.webComponents}
             />
           ))}
 

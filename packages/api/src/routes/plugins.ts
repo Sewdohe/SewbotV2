@@ -56,6 +56,7 @@ router.get('/:guildId', async (req, res) => {
     const pluginsWithConfig = plugins.map((plugin) => {
       const guildConfig = configMap.get(plugin.id);
       const dependencies = JSON.parse(plugin.dependencies || '{}');
+      const webComponents = JSON.parse(plugin.webComponents || '[]');
 
       return {
         id: plugin.id,
@@ -66,6 +67,7 @@ router.get('/:guildId', async (req, res) => {
         enabled: guildConfig?.enabled || false,
         config: guildConfig ? JSON.parse(guildConfig.config) : {},
         dependencies,
+        webComponents,
       };
     });
 
@@ -101,6 +103,7 @@ router.get('/:guildId/:pluginId', async (req, res) => {
 
     // Parse the stored schema (it's already in the format the UI expects)
     const schema = JSON.parse(plugin.configSchema);
+    const webComponents = JSON.parse(plugin.webComponents || '[]');
 
     res.json({
       plugin: {
@@ -109,6 +112,7 @@ router.get('/:guildId/:pluginId', async (req, res) => {
         description: plugin.description,
         version: plugin.version,
         author: plugin.author,
+        webComponents,
       },
       schema,
       enabled: guildConfig?.enabled || false,
